@@ -19,22 +19,33 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import com.example.sonet.data.AppEntry
 
 /** Something an app can be dropped on in the main list. */
 sealed interface DropTarget {
     data class App(val key: String) : DropTarget
     data class Group(val id: String) : DropTarget
-    data object More : DropTarget
+    /** A main-list section, by the id of the divider above it (null for the first section). */
+    data class Section(val dividerId: String?) : DropTarget
+    /**
+     * The space between two sections (above the one with divider [beforeDividerId]), or
+     * between the last app and the first folder (null): dropping here makes a new section.
+     */
+    data class NewSection(val beforeDividerId: String?) : DropTarget
 }
 
 /**
- * Drag-and-drop state for the main list. Rows register their on-screen bounds with
- * [dropTarget]; while an app is dragged, [hovered] is the target under the finger.
+ * Drag-and-drop state for the main list: either an app or a divider is being dragged.
+ * Rows register their on-screen bounds with [dropTarget]; while an app is dragged,
+ * [hovered] is the target under the finger.
  */
 @Stable
 class DragState(private val moveThresholdPx: Float) {
     var dragging by mutableStateOf<AppEntry?>(null)
+        private set
+    /** Id of the divider being dragged. */
+    var draggingDivider by mutableStateOf<String?>(null)
         private set
     /** Finger position in root (screen) coordinates. */
     var pointer by mutableStateOf(Offset.Zero)
@@ -42,18 +53,37 @@ class DragState(private val moveThresholdPx: Float) {
     /** True once the finger moved far enough for this to count as a drag, not a press. */
     var moved by mutableStateOf(false)
         private set
+    /** The app, group or gap between sections under the finger. */
     var hovered by mutableStateOf<DropTarget?>(null)
+        private set
+    /**
+     * The main-list section the dragged app would land in, shown live in the list. It sticks
+     * while the finger is over something that isn't a section edge (another app's middle,
+     * a folder, empty space), so the list doesn't jump back and forth.
+     */
+    var targetSection by mutableStateOf<DropTarget.Section?>(null)
         private set
 
     private var start = Offset.Zero
+    private var ownSection: DropTarget? = null
     private val bounds = HashMap<DropTarget, Rect>()
+    private val edgeTargets = HashMap<DropTarget, DropTarget>()
 
-    fun start(app: AppEntry, position: Offset) {
+    /** Starts dragging [app], which currently sits in [section]. */
+    fun start(app: AppEntry, position: Offset, section: DropTarget.Section?) {
+        cancel()
         dragging = app
+        ownSection = section
+        targetSection = section
         start = position
         pointer = position
-        moved = false
-        hovered = null
+    }
+
+    fun startDivider(id: String, position: Offset) {
+        cancel()
+        draggingDivider = id
+        start = position
+        pointer = position
     }
 
     fun move(position: Offset) {
@@ -62,36 +92,100 @@ class DragState(private val moveThresholdPx: Float) {
         updateHover()
     }
 
-    /** Re-checks the target under the finger, e.g. after the list auto-scrolls. */
+    /**
+     * Re-checks the target under the finger, e.g. after the list auto-scrolls. Near the top
+     * or bottom edge of a row that has an edge target (an app row's section), the edge target
+     * wins, so dropping between apps moves the app to that section and dropping onto an app
+     * groups the two.
+     */
     fun updateHover() {
-        val self = dragging?.let { DropTarget.App(it.key) }
-        hovered = if (!moved) null else bounds.entries
-            .firstOrNull { (target, rect) -> target != self && rect.contains(pointer) }
-            ?.key
+        val app = dragging
+        if (!moved || app == null) {
+            hovered = null
+            return
+        }
+        hovered = null
+        val self = DropTarget.App(app.key)
+        val (target, rect) = bounds.entries.firstOrNull { (_, rect) -> rect.contains(pointer) }
+            ?: return
+        val edge = edgeTargets[target]
+        val margin = rect.height / 4
+        val nearEdge = pointer.y < rect.top + margin || pointer.y > rect.bottom - margin
+        val result = when {
+            edge != null && (nearEdge || target == self) -> edge
+            target == self -> null
+            else -> target
+        }
+        if (result is DropTarget.Section) targetSection = result else hovered = result
     }
 
-    /** Ends the drag and returns where the app was dropped, or null if it wasn't really dragged. */
+    /**
+     * Ends an app drag and returns where the app was dropped (an app, folder, or its new
+     * section), or null if it wasn't really dragged.
+     */
     fun finish(): Pair<AppEntry, DropTarget?>? {
-        val result = dragging?.takeIf { moved }?.let { it to hovered }
+        val result = dragging?.takeIf { moved }?.let { it to (hovered ?: targetSection?.takeUnless { t -> t == ownSection }) }
+        cancel()
+        return result
+    }
+
+    /** Ends a divider drag and returns the divider id, or null if it wasn't really dragged. */
+    fun finishDivider(): String? {
+        val result = draggingDivider?.takeIf { moved }
         cancel()
         return result
     }
 
     fun cancel() {
         dragging = null
+        draggingDivider = null
+        ownSection = null
+        targetSection = null
         moved = false
         hovered = null
     }
 
+    /** Where [target]'s row is on screen, if it's currently laid out. */
+    fun boundsOf(target: DropTarget): Rect? = bounds[target]
+
     internal fun register(target: DropTarget, rect: Rect) { bounds[target] = rect }
-    internal fun unregister(target: DropTarget) { bounds.remove(target) }
+
+    internal fun setEdge(target: DropTarget, edge: DropTarget?) {
+        if (edge != null) edgeTargets[target] = edge else edgeTargets.remove(target)
+    }
+
+    internal fun unregister(target: DropTarget) {
+        bounds.remove(target)
+        edgeTargets.remove(target)
+    }
 }
 
-/** Marks a row as a drop target, tracking its position as the list scrolls. */
+/**
+ * Marks a row as a drop target, tracking its position as the list scrolls. [edge], if given,
+ * is the target for the row's top and bottom quarters. [extendBelowPx] makes the target reach
+ * further down than the row itself, e.g. into empty space below the list.
+ */
 @Composable
-fun Modifier.dropTarget(state: DragState, target: DropTarget): Modifier {
+fun Modifier.dropTarget(
+    state: DragState,
+    target: DropTarget,
+    edge: DropTarget? = null,
+    extendBelowPx: Float = 0f,
+): Modifier {
     DisposableEffect(state, target) { onDispose { state.unregister(target) } }
-    return onGloballyPositioned { state.register(target, it.boundsInRoot()) }
+    DisposableEffect(state, target, edge) {
+        state.setEdge(target, edge)
+        onDispose { }
+    }
+    return onGloballyPositioned {
+        if (extendBelowPx == 0f) {
+            state.register(target, it.boundsInRoot())
+        } else {
+            // Not boundsInRoot: that's clipped, and empty (Rect.Zero) for a row with no height.
+            val top = it.positionInRoot()
+            state.register(target, Rect(top.x, top.y, top.x + it.size.width, top.y + it.size.height + extendBelowPx))
+        }
+    }
 }
 
 /**
@@ -145,6 +239,56 @@ fun Modifier.longPressDrag(
                     }
                 } finally {
                     if (released) currentOnRelease() else currentOnCancel()
+                }
+            }
+        }
+}
+
+/** Where the main list's rows are on screen, so a press can tell whether it landed on one. */
+class OccupiedAreas {
+    private val areas = HashMap<Any, Rect>()
+    internal fun set(key: Any, rect: Rect) { areas[key] = rect }
+    internal fun remove(key: Any) { areas.remove(key) }
+    operator fun contains(point: Offset): Boolean = areas.values.any { it.contains(point) }
+}
+
+/** Marks this row as occupied space in [areas], tracking it as the list scrolls. */
+@Composable
+fun Modifier.occupies(areas: OccupiedAreas, key: Any): Modifier {
+    DisposableEffect(areas, key) { onDispose { areas.remove(key) } }
+    return onGloballyPositioned { areas.set(key, it.boundsInRoot()) }
+}
+
+/**
+ * Long press on empty space: anywhere not inside [areas]. Scrolling cancels it. As with
+ * [longPress], [onLongPress] gives feedback while held and [onRelease] opens the menu, at
+ * the position (in root coordinates) where the press happened.
+ */
+@Composable
+fun Modifier.longPressOnEmptySpace(
+    areas: OccupiedAreas,
+    onLongPress: () -> Unit,
+    onRelease: (Offset) -> Unit,
+): Modifier {
+    val currentOnLongPress by rememberUpdatedState(onLongPress)
+    val currentOnRelease by rememberUpdatedState(onRelease)
+    val holder = remember { CoordinatesHolder() }
+    return onGloballyPositioned { holder.coordinates = it }
+        .pointerInput(areas) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val position = holder.toRoot(down.position)
+                if (position in areas) return@awaitEachGesture
+                val longPress = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                currentOnLongPress()
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == longPress.id } ?: return@awaitEachGesture
+                    event.changes.forEach { it.consume() }
+                    if (change.changedToUpIgnoreConsumed()) {
+                        currentOnRelease(position)
+                        return@awaitEachGesture
+                    }
                 }
             }
         }

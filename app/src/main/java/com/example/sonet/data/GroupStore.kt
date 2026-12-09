@@ -54,6 +54,18 @@ class GroupStore(context: Context) {
         return grouped
     }
 
+    /**
+     * Creates a group once, the first time it's asked for under [flag]; later calls do nothing.
+     * Members already in a group are skipped; an empty group isn't created.
+     */
+    fun createOnce(flag: String, name: String, members: List<String>) {
+        if (prefs.getBoolean(flag, false)) return
+        val alreadyGrouped = _groups.value.flatMapTo(HashSet()) { it.members }
+        val fresh = members.filterNot { it in alreadyGrouped }
+        if (fresh.isNotEmpty()) create(name, fresh)
+        prefs.edit { putBoolean(flag, true) }
+    }
+
     fun rename(id: String, name: String) =
         update { groups -> groups.map { if (it.id == id) it.copy(name = name) else it } }
 
@@ -100,8 +112,9 @@ class GroupStore(context: Context) {
         }
     }.toString()
 
-    private companion object {
-        const val KEY = "groups"
-        const val KEY_SEEDED = "defaults_seeded"
+    companion object {
+        const val MORE_FLAG = "more_seeded"
+        private const val KEY = "groups"
+        private const val KEY_SEEDED = "defaults_seeded"
     }
 }

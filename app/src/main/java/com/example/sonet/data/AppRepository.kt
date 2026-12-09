@@ -16,7 +16,6 @@ import android.provider.MediaStore
 import android.provider.Telephony
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
-import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -67,14 +66,13 @@ class AppRepository(private val context: Context) {
                 val flags = info.applicationInfo.flags
                 val isSystem = flags and ApplicationInfo.FLAG_SYSTEM != 0
                 val isUpdated = flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0
+                val icon = IconRenderer.render(info.getIcon(density.densityDpi), iconPx)
                 AppEntry(
                     key = info.componentName.flattenToShortString(),
                     component = info.componentName,
                     user = user,
                     label = info.label.toString().trim(),
-                    icon = info.getIcon(density.densityDpi)
-                        .toBitmap(iconPx, iconPx)
-                        .asImageBitmap(),
+                    icon = icon.asImageBitmap(),
                     // A fixed list, plus a heuristic: preinstalled system apps that were never
                     // updated through the store are usually rarely used utilities.
                     inMoreByDefault = info.componentName.packageName in DefaultApps.MORE_PACKAGES ||
@@ -116,7 +114,7 @@ class AppRepository(private val context: Context) {
     }
 
     companion object {
-        const val ICON_SIZE_DP = 32
+        const val ICON_SIZE_DP = 36
         private const val PLAY_STORE = "com.android.vending"
     }
 }
