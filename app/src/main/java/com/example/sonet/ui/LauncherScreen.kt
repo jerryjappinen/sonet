@@ -17,10 +17,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
@@ -28,18 +32,21 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -57,10 +64,17 @@ import androidx.compose.ui.unit.dp
 import com.example.sonet.R
 import com.example.sonet.data.AppEntry
 import com.example.sonet.data.AppSections
+import com.example.sonet.data.MainSection
+import com.example.sonet.data.withNewSection
+import java.util.UUID
+import com.example.sonet.data.withAppIn
+import com.example.sonet.data.withDividerAt
 import com.example.sonet.system.expandNotificationShade
 import com.example.sonet.system.launchApp
 import com.example.sonet.system.openAppInfo
 import com.example.sonet.system.openCamera
+import com.example.sonet.system.openFontSizeSettings
+import com.example.sonet.system.openWallpaperSettings
 import com.example.sonet.system.openWallet
 import com.example.sonet.system.uninstallApp
 import kotlinx.coroutines.flow.Flow
@@ -71,16 +85,29 @@ import kotlin.math.roundToInt
 private val FabAreaHeight = 176.dp // keeps the last rows clear of the floating buttons
 private val DragIconSize = 48.dp
 private val AutoScrollEdge = 96.dp
-private const val MORE_FOLDER = "more"
+private val FoldersGap = 24.dp
+// How far below the last app a drop still starts a new section, when there are no folders.
+private val EndDropZone = 80.dp
+// Space above the first app when the list fills the screen, so it isn't up in the corner.
+private val ListTopGap = 120.dp
+// On wide screens (tablets, landscape, foldables) the list stays this wide, centered.
+private val MaxListWidth = 600.dp
 
 /** Everything the home screen can change. Implemented by the ViewModel. */
+/** [openFolder] value for the list of hidden apps; group ids are UUIDs, so it can't clash. */
+private const val HIDDEN_APPS = "hidden-apps"
+
 interface LauncherActions {
-    fun setInMore(app: AppEntry, inMore: Boolean)
     fun createGroup(name: String, apps: List<AppEntry>)
     fun addToGroup(groupId: String, app: AppEntry)
     fun removeFromGroup(app: AppEntry)
     fun renameGroup(groupId: String, name: String)
     fun ungroup(groupId: String)
+    fun setHidden(app: AppEntry, hidden: Boolean)
+    fun addDividerBelow(app: AppEntry)
+    fun removeDivider(dividerId: String)
+    /** Saves the main list's sections as given, e.g. after dragging an app or a divider. */
+    fun saveSections(main: List<MainSection>)
 }
 
 private sealed interface NameDialog {
@@ -103,13 +130,36 @@ fun LauncherScreen(
     val wallpaperStyle = contrast.rowStyle()
     val drag = remember { DragState(moveThresholdPx = with(density) { 16.dp.toPx() }) }
 
-    // Group id or MORE_FOLDER for the open popup.
+    // Id of the group open as a popup, or HIDDEN_APPS for the hidden apps list.
     var openFolder by rememberSaveable { mutableStateOf<String?>(null) }
     // Which main-list row ("app:<key>" / "group:<id>") has its long-press menu open.
     var openMenu by remember { mutableStateOf<String?>(null) }
     var nameDialog by remember { mutableStateOf<NameDialog?>(null) }
     var groupPickerFor by remember { mutableStateOf<AppEntry?>(null) }
     var screenHeight by remember { mutableIntStateOf(0) }
+    var screenWidth by remember { mutableIntStateOf(0) }
+    // Where the long-press menu for empty space is open, if it is.
+    var emptySpaceMenuAt by remember { mutableStateOf<Offset?>(null) }
+    val occupied = remember { OccupiedAreas() }
+    // While a divider is dragged: the apps (of the two sections around it) currently above it.
+    var dividerAbove by remember { mutableStateOf<Set<String>?>(null) }
+    // Just dropped: shown until the saved sections come back, so the list doesn't flicker.
+    var settling by remember { mutableStateOf<List<MainSection>?>(null) }
+    LaunchedEffect(sections.main) { settling = null }
+
+    // The main list as shown: while dragging, previews where things would land.
+    val draggedApp = drag.dragging
+    val draggedDivider = drag.draggingDivider
+    val mainSections = settling ?: run {
+        val target = drag.targetSection
+        val above = dividerAbove
+        when {
+            draggedApp != null && drag.moved && target != null -> sections.main.withAppIn(draggedApp, target.dividerId)
+            draggedDivider != null && above != null -> sections.main.withDividerAt(draggedDivider, above)
+            else -> sections.main
+        }
+    }
+    val currentMain by rememberUpdatedState(mainSections)
 
     val swipeDown = remember(listState) {
         SwipeDownToOpenShade(
@@ -126,17 +176,52 @@ fun LauncherScreen(
         nameDialog = null
         groupPickerFor = null
         drag.cancel()
+        emptySpaceMenuAt = null
         scope.launch { listState.animateScrollToItem(0) }
+    }
+
+    fun commitSections(next: List<MainSection>) {
+        if (next == sections.main) return
+        settling = next
+        actions.saveSections(next)
     }
 
     fun onDrop(app: AppEntry, target: DropTarget?) {
         when (target) {
-            is DropTarget.App -> sections.main.firstOrNull { it.key == target.key }
+            is DropTarget.App -> sections.mainApps.firstOrNull { it.key == target.key }
                 ?.let { nameDialog = NameDialog.Create(listOf(app, it)) }
             is DropTarget.Group -> actions.addToGroup(target.id, app)
-            DropTarget.More -> actions.setInMore(app, true)
+            is DropTarget.Section -> commitSections(sections.main.withAppIn(app, target.dividerId))
+            is DropTarget.NewSection ->
+                commitSections(sections.main.withNewSection(app, target.beforeDividerId, UUID.randomUUID().toString()))
             null -> Unit
         }
+    }
+
+    /**
+     * While a divider is dragged, works out which apps are above it: of the two sections
+     * around it, as currently shown, those whose rows are above the finger. Rows scrolled
+     * out of view count as above if they come before the visible ones and below otherwise.
+     */
+    fun updateDividerPreview() {
+        val id = drag.draggingDivider ?: return
+        if (!drag.moved) return
+        val main = currentMain
+        val k = main.indexOfFirst { it.dividerId == id }
+        if (k <= 0) return
+        val combined = main[k - 1].apps + main[k].apps
+        val y = drag.pointer.y
+        var seenVisible = false
+        var split = combined.size
+        for ((i, app) in combined.withIndex()) {
+            val rect = drag.boundsOf(DropTarget.App(app.key))
+            if (rect == null) {
+                if (seenVisible) { split = i; break } else continue
+            }
+            seenVisible = true
+            if (rect.center.y >= y) { split = i; break }
+        }
+        dividerAbove = combined.take(split.coerceIn(1, combined.size - 1)).mapTo(HashSet()) { it.key }
     }
 
     // Home while already home, or Back: close everything and return to the top.
@@ -146,6 +231,10 @@ fun LauncherScreen(
     // A tick each time the dragged app moves over a new target.
     LaunchedEffect(drag.hovered) {
         if (drag.hovered != null) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+    }
+    // ...and each time the list rearranges under a drag.
+    LaunchedEffect(drag.targetSection, dividerAbove) {
+        if (drag.moved) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
     }
 
     // While dragging near the top or bottom edge, scroll the list so far-away targets are reachable.
@@ -162,72 +251,161 @@ fun LauncherScreen(
             if (speed != 0f) {
                 listState.scrollBy(speed * 24f)
                 drag.updateHover()
+                updateDividerPreview()
             }
             withFrameNanos { }
         }
     }
 
     val statusBarPadding = WindowInsets.statusBars.asPaddingValues()
+    val sideInset = ((with(density) { screenWidth.toDp() } - MaxListWidth) / 2).coerceAtLeast(0.dp)
     val navBarPadding = WindowInsets.navigationBars.asPaddingValues()
 
     // Light scrim over the wallpaper so the list stays readable on busy images.
     Box(
         Modifier
             .fillMaxSize()
-            .onSizeChanged { screenHeight = it.height }
+            .onSizeChanged { screenHeight = it.height; screenWidth = it.width }
             .background(contrast.scrim)
     ) {
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .nestedScroll(swipeDown),
+                .nestedScroll(swipeDown)
+                .longPressOnEmptySpace(
+                    areas = occupied,
+                    onLongPress = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) },
+                    onRelease = { emptySpaceMenuAt = it },
+                ),
+            // A short list sits at the bottom, within thumb reach. A list too long for the screen
+            // starts from the top as usual, and scrolls down.
+            verticalArrangement = Arrangement.Bottom,
+            // Centering via content padding keeps the whole screen scrollable and swipeable.
             contentPadding = PaddingValues(
-                top = statusBarPadding.calculateTopPadding() + 32.dp,
+                start = sideInset,
+                end = sideInset,
+                top = statusBarPadding.calculateTopPadding() + ListTopGap,
                 bottom = navBarPadding.calculateBottomPadding() + FabAreaHeight,
             ),
         ) {
-            items(sections.main, key = { "app:" + it.key }) { app ->
-                val isDragged = drag.dragging?.key == app.key
-                // Keep the dragged row composed even if auto-scroll moves it off screen,
-                // otherwise its gesture would be cancelled mid-drag.
-                val pinnable = LocalPinnableContainer.current
-                DisposableEffect(isDragged) {
-                    val handle = if (isDragged) pinnable?.pin() else null
-                    onDispose { handle?.release() }
+            mainSections.forEachIndexed { sectionIndex, section ->
+                val sectionTarget = DropTarget.Section(section.dividerId)
+                if (sectionIndex > 0 && section.dividerId != null) {
+                    val dividerId: String = section.dividerId
+                    item(key = "divider:$dividerId") {
+                        val isDragged = drag.draggingDivider == dividerId
+                        val pinnable = LocalPinnableContainer.current
+                        DisposableEffect(isDragged) {
+                            val handle = if (isDragged) pinnable?.pin() else null
+                            onDispose { handle?.release() }
+                        }
+                        val menuKey = "divider:$dividerId"
+                        DividerRow(
+                            gestures = Modifier.longPressDrag(
+                                key = dividerId,
+                                onLongPress = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    drag.startDivider(dividerId, it)
+                                },
+                                onDrag = { drag.move(it); updateDividerPreview() },
+                                onRelease = {
+                                    val above = dividerAbove
+                                    dividerAbove = null
+                                    if (drag.finishDivider() == null) openMenu = menuKey
+                                    else if (above != null) commitSections(sections.main.withDividerAt(dividerId, above))
+                                },
+                                onCancel = { drag.cancel(); dividerAbove = null },
+                            ),
+                            // Dragged, or an app hovering over it to start a new section here.
+                            active = (isDragged && drag.moved) || drag.hovered == DropTarget.NewSection(dividerId),
+                            modifier = Modifier
+                                .animateItem()
+                                .dropTarget(drag, DropTarget.NewSection(dividerId))
+                                .occupies(occupied, menuKey),
+                            menuOpen = openMenu == menuKey,
+                            onDismissMenu = { openMenu = null },
+                            menu = {
+                                MenuItem(R.string.remove_divider) { openMenu = null; actions.removeDivider(dividerId) }
+                            },
+                        )
+                    }
                 }
-                val menuKey = "app:" + app.key
-                ListRow(
-                    title = app.label,
-                    style = wallpaperStyle,
-                    onClick = { launchApp(context, app) },
-                    gestures = Modifier.longPressDrag(
-                        key = app.key,
-                        onLongPress = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            drag.start(app, it)
+                itemsIndexed(section.apps, key = { _, app -> "app:" + app.key }) { appIndex, app ->
+                    val isDragged = drag.dragging?.key == app.key
+                    // Keep the dragged row composed even if auto-scroll moves it off screen,
+                    // otherwise its gesture would be cancelled mid-drag.
+                    val pinnable = LocalPinnableContainer.current
+                    DisposableEffect(isDragged) {
+                        val handle = if (isDragged) pinnable?.pin() else null
+                        onDispose { handle?.release() }
+                    }
+                    val menuKey = "app:" + app.key
+                    ListRow(
+                        title = app.label,
+                        style = wallpaperStyle,
+                        onClick = { launchApp(context, app) },
+                        gestures = Modifier.longPressDrag(
+                            key = app.key,
+                            onLongPress = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                drag.start(app, it, sectionTarget)
+                            },
+                            onDrag = { drag.move(it) },
+                            onRelease = {
+                                // Dragged: drop it. Held still: open the menu (only now, see longPress).
+                                val dropped = drag.finish()
+                                if (dropped != null) onDrop(dropped.first, dropped.second) else openMenu = menuKey
+                            },
+                            onCancel = { drag.cancel() },
+                        ),
+                        menuOpen = openMenu == menuKey,
+                        onDismissMenu = { openMenu = null },
+                        menu = {
+                            // Not below a section's last app: that would leave an empty section.
+                            if (appIndex < section.apps.lastIndex) {
+                                MenuItem(R.string.add_divider_below) { openMenu = null; actions.addDividerBelow(app) }
+                            }
+                            MenuItem(R.string.add_to_group) { openMenu = null; groupPickerFor = app }
+                            MenuItem(R.string.hide_app) { openMenu = null; actions.setHidden(app, true) }
+                            AppInfoAndUninstall(app) { openMenu = null }
                         },
-                        onDrag = { drag.move(it) },
-                        onRelease = {
-                            // Dragged: drop it. Held still: open the menu (only now, see longPress).
-                            val dropped = drag.finish()
-                            if (dropped != null) onDrop(dropped.first, dropped.second) else openMenu = menuKey
-                        },
-                        onCancel = { drag.cancel() },
-                    ),
-                    menuOpen = openMenu == menuKey,
-                    onDismissMenu = { openMenu = null },
-                    menu = {
-                        MenuItem(R.string.add_to_group) { openMenu = null; groupPickerFor = app }
-                        MenuItem(R.string.move_to_more) { openMenu = null; actions.setInMore(app, true) }
-                        AppInfoAndUninstall(app) { openMenu = null }
-                    },
-                    leading = { AppIcon(app) },
-                    // Highlighted while held (before moving) and when another app hovers over it.
-                    highlighted = drag.hovered == DropTarget.App(app.key) || (isDragged && !drag.moved),
-                    dimmed = isDragged && drag.moved,
-                    modifier = Modifier.dropTarget(drag, DropTarget.App(app.key)),
-                )
+                        leading = { AppIcon(app) },
+                        // Highlighted while held (before moving) and when another app hovers over it.
+                        highlighted = drag.hovered == DropTarget.App(app.key) || (isDragged && !drag.moved),
+                        dimmed = isDragged && drag.moved,
+                        modifier = Modifier
+                            .animateItem()
+                            .dropTarget(drag, DropTarget.App(app.key), edge = sectionTarget)
+                            .occupies(occupied, menuKey),
+                    )
+                }
+            }
+
+            // Folders come after all sections, set apart from them.
+            if (sections.main.isNotEmpty() && sections.groups.isNotEmpty()) {
+                item(key = "folders-gap") {
+                    GapRow(
+                        height = FoldersGap,
+                        active = drag.hovered == DropTarget.NewSection(null),
+                        modifier = Modifier.animateItem().dropTarget(drag, DropTarget.NewSection(null)),
+                    )
+                }
+            }
+
+            // No folders: the empty space below the last app is where a new last section starts.
+            if (mainSections.isNotEmpty() && sections.groups.isEmpty()) {
+                item(key = "end-gap") {
+                    EndGapRow(
+                        active = drag.hovered == DropTarget.NewSection(null),
+                        lineOffset = FoldersGap / 2,
+                        modifier = Modifier.animateItem().dropTarget(
+                            drag,
+                            DropTarget.NewSection(null),
+                            extendBelowPx = with(density) { EndDropZone.toPx() },
+                        ),
+                    )
+                }
             }
 
             items(sections.groups, key = { "group:" + it.group.id }) { section ->
@@ -236,7 +414,6 @@ fun LauncherScreen(
                 ListRow(
                     title = group.name,
                     style = wallpaperStyle,
-                    count = section.apps.size,
                     onClick = { openFolder = group.id },
                     gestures = Modifier.longPress(
                         key = group.id,
@@ -254,27 +431,10 @@ fun LauncherScreen(
                     },
                     leading = { FolderIcon(section.apps) },
                     highlighted = drag.hovered == DropTarget.Group(group.id),
-                    modifier = Modifier.dropTarget(drag, DropTarget.Group(group.id)),
+                    modifier = Modifier.animateItem().dropTarget(drag, DropTarget.Group(group.id)).occupies(occupied, menuKey),
                 )
             }
 
-            if (sections.more.isNotEmpty()) {
-                item(key = "more-folder") {
-                    ListRow(
-                        title = stringResource(R.string.more),
-                        style = wallpaperStyle,
-                        count = sections.more.size,
-                        onClick = { openFolder = MORE_FOLDER },
-                        gestures = Modifier,
-                        menuOpen = false,
-                        onDismissMenu = {},
-                        menu = {},
-                        leading = { FolderIcon(sections.more) },
-                        highlighted = drag.hovered == DropTarget.More,
-                        modifier = Modifier.dropTarget(drag, DropTarget.More),
-                    )
-                }
-            }
         }
 
         // Fade list text out under the status bar so it doesn't collide with status icons.
@@ -307,16 +467,30 @@ fun LauncherScreen(
             }
         }
 
+        // Long press on empty space: shortcuts to the system's look-and-feel settings.
+        emptySpaceMenuAt?.let { at ->
+            Box(Modifier.offset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }) {
+                DropdownMenu(
+                    expanded = true,
+                    onDismissRequest = { emptySpaceMenuAt = null },
+                    shape = RoundedCornerShape(16.dp),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    MenuItem(R.string.change_wallpaper) { emptySpaceMenuAt = null; openWallpaperSettings(context) }
+                    MenuItem(R.string.change_font_size) { emptySpaceMenuAt = null; openFontSizeSettings(context) }
+                    MenuItem(R.string.show_hidden_apps, enabled = sections.hidden.isNotEmpty()) {
+                        emptySpaceMenuAt = null; openFolder = HIDDEN_APPS
+                    }
+                }
+            }
+        }
+
         // The icon following the finger while dragging.
         val dragged = drag.dragging
         if (dragged != null && drag.moved) {
             val half = with(density) { (DragIconSize / 2).toPx() }
-            Box(
-                Modifier
-                    .offset { IntOffset((drag.pointer.x - half).roundToInt(), (drag.pointer.y - half * 2.5f).roundToInt()) }
-                    .shadow(8.dp, CircleShape)
-            ) {
-                AppIcon(dragged, DragIconSize)
+            Box(Modifier.offset { IntOffset((drag.pointer.x - half).roundToInt(), (drag.pointer.y - half * 2.5f).roundToInt()) }) {
+                CompositionLocalProvider(LocalIconTint provides contrast.text) { AppIcon(dragged, DragIconSize) }
             }
         }
     }
@@ -356,7 +530,7 @@ fun LauncherScreen(
     }
 }
 
-/** Shows the open group or More as a popup; closes itself if the folder disappears (e.g. emptied). */
+/** Shows the open group (or the hidden apps) as a popup; closes itself if the folder disappears (e.g. emptied). */
 @Composable
 private fun FolderPopupHost(
     sections: AppSections,
@@ -367,9 +541,9 @@ private fun FolderPopupHost(
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    val isMore = openFolder == MORE_FOLDER
-    val group = openFolder?.takeUnless { isMore }?.let(sections::group)
-    val apps = if (isMore) sections.more else group?.apps.orEmpty()
+    val isHidden = openFolder == HIDDEN_APPS
+    val group = openFolder?.takeUnless { isHidden }?.let(sections::group)
+    val apps = if (isHidden) sections.hidden else group?.apps.orEmpty()
 
     LaunchedEffect(openFolder, apps.isEmpty()) {
         if (openFolder != null && apps.isEmpty()) onClose()
@@ -378,7 +552,7 @@ private fun FolderPopupHost(
 
     var openMenu by remember(openFolder) { mutableStateOf<String?>(null) }
     FolderPopup(
-        title = if (isMore) stringResource(R.string.more) else group!!.group.name,
+        title = if (isHidden) stringResource(R.string.hidden_apps) else group!!.group.name,
         apps = apps,
         onDismiss = onClose,
     ) { app ->
@@ -394,12 +568,12 @@ private fun FolderPopupHost(
             menuOpen = openMenu == app.key,
             onDismissMenu = { openMenu = null },
             menu = {
-                if (isMore) {
-                    MenuItem(R.string.add_to_group) { openMenu = null; onPickGroup(app) }
-                    MenuItem(R.string.move_out_of_more) { openMenu = null; actions.setInMore(app, false) }
+                if (isHidden) {
+                    MenuItem(R.string.unhide_app) { openMenu = null; actions.setHidden(app, false) }
                 } else {
                     MenuItem(R.string.move_to_group) { openMenu = null; onPickGroup(app) }
                     MenuItem(R.string.remove_from_group) { openMenu = null; actions.removeFromGroup(app) }
+                    MenuItem(R.string.hide_app) { openMenu = null; actions.setHidden(app, true) }
                 }
                 AppInfoAndUninstall(app) { openMenu = null }
             },
@@ -410,8 +584,8 @@ private fun FolderPopupHost(
 }
 
 @Composable
-private fun MenuItem(label: Int, onClick: () -> Unit) {
-    DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = onClick)
+private fun MenuItem(label: Int, enabled: Boolean = true, onClick: () -> Unit) {
+    DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = onClick, enabled = enabled)
 }
 
 @Composable

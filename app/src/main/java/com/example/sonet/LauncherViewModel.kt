@@ -3,13 +3,18 @@ package com.example.sonet
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.sonet.R
 import com.example.sonet.data.AppEntry
 import com.example.sonet.data.AppRepository
 import com.example.sonet.data.AppSections
 import com.example.sonet.data.DefaultApps
+import com.example.sonet.data.Divider
+import com.example.sonet.data.DividerStore
 import com.example.sonet.data.InstalledApps
+import com.example.sonet.data.MainSection
 import com.example.sonet.data.GroupStore
-import com.example.sonet.data.MorePreferences
+import com.example.sonet.data.HiddenAppsStore
+import com.example.sonet.data.LegacyMoreFolder
 import com.example.sonet.data.partitionApps
 import com.example.sonet.ui.LauncherActions
 import kotlinx.coroutines.flow.SharingStarted
@@ -22,11 +27,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.text.Collator
+import java.util.UUID
 
 class LauncherViewModel(application: Application) : AndroidViewModel(application), LauncherActions {
     private val repository = AppRepository(application)
-    private val morePreferences = MorePreferences(application)
+    private val legacyMore = LegacyMoreFolder(application)
+    private val moreName = application.getString(R.string.more)
     private val groupStore = GroupStore(application)
+    private val dividerStore = DividerStore(application)
+    private val hiddenStore = HiddenAppsStore(application)
 
     private val apps: StateFlow<InstalledApps?> = repository.changes()
         .conflate()
@@ -34,9 +43,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val sections: StateFlow<AppSections> =
-        combine(apps.filterNotNull(), morePreferences.overrides, groupStore.groups) { apps, overrides, groups ->
+        combine(
+            apps.filterNotNull(), groupStore.groups, dividerStore.dividers, hiddenStore.hidden,
+        ) { apps, groups, dividers, hidden ->
             val collator = Collator.getInstance().apply { strength = Collator.PRIMARY }
-            partitionApps(apps, overrides, groups, collator::compare)
+            partitionApps(apps, groups, dividers, hidden, collator::compare)
         }.stateIn(viewModelScope, SharingStarted.Eagerly, AppSections())
 
     init {
@@ -44,34 +55,73 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val installed = apps.filterNotNull().first()
             val googleApps = installed.apps.filter { it.packageName in DefaultApps.GOOGLE_GROUP_PACKAGES }
-            val grouped = groupStore
-                .seedDefaultsOnce(mapOf(DefaultApps.GOOGLE_GROUP_NAME to googleApps.map { it.key }))
-                .toSet()
-            // Like any app added to a group: if it's later removed, it goes to the main list.
-            googleApps.filter { it.key in grouped }.forEach { morePreferences.setInMore(it, false) }
+            groupStore.seedDefaultsOnce(mapOf(DefaultApps.GOOGLE_GROUP_NAME to googleApps.map { it.key }))
+            // Then rarely used apps go in a "More" group, an ordinary group like any other.
+            // On launchers from before More was a group, this keeps what the user put in it.
+            val buttons = installed.buttons.packages
+            val moreApps = installed.apps.filter { it.packageName !in buttons && legacyMore.wasInMore(it) }
+            groupStore.createOnce(GroupStore.MORE_FLAG, moreName, moreApps.map { it.key })
+            legacyMore.clear()
         }
     }
 
-    /** Moving an app into More takes it out of its group; moving it out puts it in the main list. */
-    override fun setInMore(app: AppEntry, inMore: Boolean) {
-        if (inMore) groupStore.removeMember(app.key)
-        morePreferences.setInMore(app, inMore)
-    }
-
     override fun createGroup(name: String, apps: List<AppEntry>) {
-        // Apps leave More when grouped, so removing them from the group later puts them in the main list.
-        apps.forEach { morePreferences.setInMore(it, false) }
         groupStore.create(name.trim(), apps.map { it.key })
     }
 
     override fun addToGroup(groupId: String, app: AppEntry) {
-        morePreferences.setInMore(app, false)
         groupStore.addMember(groupId, app.key)
     }
+
+    override fun setHidden(app: AppEntry, hidden: Boolean) = hiddenStore.setHidden(app.key, hidden)
 
     override fun removeFromGroup(app: AppEntry) = groupStore.removeMember(app.key)
 
     override fun renameGroup(groupId: String, name: String) = groupStore.rename(groupId, name.trim())
 
     override fun ungroup(groupId: String) = groupStore.ungroup(groupId)
+
+    override fun addDividerBelow(app: AppEntry) = editSections {
+        val k = indexOfFirst { app.key in it.keys }
+        if (k < 0) return@editSections
+        val keys = this[k].keys
+        val below = keys.subList(keys.indexOf(app.key) + 1, keys.size)
+        if (below.isEmpty()) return@editSections
+        val moved = below.toList()
+        below.clear()
+        add(k + 1, DraftSection(UUID.randomUUID().toString(), moved.toMutableList()))
+    }
+
+    override fun removeDivider(dividerId: String) = editSections {
+        val k = indexOfFirst { it.id == dividerId }
+        if (k <= 0) return@editSections
+        this[k - 1].keys += removeAt(k).keys
+    }
+
+    override fun saveSections(main: List<MainSection>) = editSections {
+        clear()
+        main.forEach { section -> add(DraftSection(section.dividerId, section.apps.mapTo(ArrayList()) { it.key })) }
+    }
+
+    private class DraftSection(val id: String?, val keys: MutableList<String>)
+
+    /**
+     * Edits the sections as currently shown and saves the result. Saving from what's shown
+     * keeps hidden apps in their section, but drops apps that have since moved into a folder or been uninstalled; if they come back,
+     * they start in the first section. Empty sections lose their divider.
+     */
+    private fun editSections(edit: MutableList<DraftSection>.() -> Unit) {
+        val drafts = sections.value.main
+            .map { section -> DraftSection(section.dividerId, section.apps.mapTo(ArrayList()) { it.key }) }
+            .toMutableList()
+        drafts.edit()
+        // Hidden apps aren't shown, so keep them in whichever section they were in.
+        val hidden = hiddenStore.hidden.value
+        val hiddenIn = dividerStore.dividers.value.associate { d -> d.id to d.members.filter { it in hidden } }
+        dividerStore.save(
+            drafts.filter { it.keys.isNotEmpty() }
+                .drop(1) // the first section is "everything else" and isn't stored
+                .map { Divider(it.id ?: UUID.randomUUID().toString(), it.keys + hiddenIn[it.id].orEmpty()) }
+        )
+    }
 }

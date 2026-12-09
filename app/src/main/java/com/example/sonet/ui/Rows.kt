@@ -10,45 +10,71 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.sonet.data.AppEntry
 import com.example.sonet.data.AppRepository
 
 val IconSize = AppRepository.ICON_SIZE_DP.dp
-val RowHorizontalPadding = 24.dp
+val RowHorizontalPadding = 32.dp
 
-/** Text colors for a row: on the wallpaper they come from [WallpaperContrast], in popups from the theme. */
+/**
+ * App names are larger than Material's bodyLarge (16sp) so they read comfortably at a glance:
+ * largest in the main list, a bit smaller in folder popups. Sizes are in sp, so the OS
+ * font-size setting still scales them.
+ */
+private val MainListTitleSize = 24.sp
+private val PopupTitleSize = 20.sp
+
+@Composable
+private fun rowTitleStyle(size: TextUnit) =
+    MaterialTheme.typography.bodyLarge.copy(fontSize = size, lineHeight = size * 1.3f)
+
+/**
+ * Text colors and size for a row: on the wallpaper (the main list) they come from
+ * [WallpaperContrast], in popups from the theme.
+ */
 @Immutable
-data class RowStyle(val text: Color, val secondaryText: Color, val shadow: Shadow?)
+data class RowStyle(val text: Color, val secondaryText: Color, val shadow: Shadow?, val titleSize: TextUnit)
 
-fun WallpaperContrast.rowStyle() = RowStyle(text, secondaryText, textShadow)
+fun WallpaperContrast.rowStyle() = RowStyle(text, secondaryText, textShadow, MainListTitleSize)
 
 @Composable
 fun surfaceRowStyle() = RowStyle(
     text = MaterialTheme.colorScheme.onSurface,
     secondaryText = MaterialTheme.colorScheme.onSurfaceVariant,
     shadow = null,
+    titleSize = PopupTitleSize,
 )
 
 /**
- * One line in a list: [leading] icon, [title], optional [count]. [gestures] goes *after* the
+ * One line in a list: [leading] icon, [title]. [gestures] goes *after* the
  * click handler so a long press can stop the tap from firing. [menu] is the long-press menu.
  */
 @Composable
@@ -62,12 +88,14 @@ fun ListRow(
     menu: @Composable ColumnScope.() -> Unit,
     leading: @Composable () -> Unit,
     modifier: Modifier = Modifier,
-    count: Int? = null,
     highlighted: Boolean = false,
     dimmed: Boolean = false,
     horizontalPadding: Dp = RowHorizontalPadding,
 ) {
-    val highlight = if (highlighted) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f) else Color.Transparent
+    val highlight = when {
+        highlighted -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+        else -> Color.Transparent
+    }
     Box(modifier.padding(horizontal = 8.dp)) {
         Row(
             modifier = Modifier
@@ -80,25 +108,89 @@ fun ListRow(
                 .alpha(if (dimmed) 0.35f else 1f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            leading()
+            CompositionLocalProvider(LocalIconTint provides style.text) { leading() }
             Spacer(Modifier.width(16.dp))
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(shadow = style.shadow),
+                style = rowTitleStyle(style.titleSize).copy(shadow = style.shadow),
                 color = style.text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            if (count != null) {
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = count.toString(),
-                    style = MaterialTheme.typography.bodyMedium.copy(shadow = style.shadow),
-                    color = style.secondaryText,
-                )
-            }
         }
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = onDismissMenu,
+            shape = RoundedCornerShape(16.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            content = menu,
+        )
+    }
+}
+
+/** Slightly taller than the gap before the folders, so sections read as clearly separate. */
+val DividerHeight = 32.dp
+
+/**
+ * Blank space of [height] between parts of the list. While an app is dragged over it
+ * ([active]), a line shows where its new section would start.
+ */
+@Composable
+fun GapRow(height: Dp, active: Boolean, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
+        if (active) SectionLine()
+    }
+}
+
+/**
+ * Takes no space at the end of the list; while an app is dragged into the empty space below
+ * the last app ([active]), shows a line there where its new section would start.
+ */
+@Composable
+fun EndGapRow(active: Boolean, lineOffset: Dp, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(0.dp)) {
+        if (active) {
+            Box(
+                Modifier.fillMaxWidth().requiredHeight(lineOffset * 2).offset(y = lineOffset),
+                contentAlignment = Alignment.Center,
+            ) { SectionLine() }
+        }
+    }
+}
+
+@Composable
+private fun SectionLine() {
+    Box(
+        Modifier
+            .padding(horizontal = RowHorizontalPadding)
+            .fillMaxWidth()
+            .height(2.dp)
+            .background(MaterialTheme.colorScheme.primary, CircleShape)
+    )
+}
+
+/**
+ * The empty space between sections of the main list, with its long-press [menu]. It's blank
+ * unless [active] (being dragged) or its menu is open; then an accent line shows what's held.
+ */
+@Composable
+fun DividerRow(
+    gestures: Modifier,
+    active: Boolean,
+    menuOpen: Boolean,
+    onDismissMenu: () -> Unit,
+    menu: @Composable ColumnScope.() -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(DividerHeight)
+            .then(gestures),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (active || menuOpen) SectionLine()
         DropdownMenu(
             expanded = menuOpen,
             onDismissRequest = onDismissMenu,
@@ -111,8 +203,18 @@ fun ListRow(
 
 @Composable
 fun AppIcon(app: AppEntry, size: Dp = IconSize) {
-    Image(bitmap = app.icon, contentDescription = null, modifier = Modifier.size(size))
+    // Icons are one-color glyphs that take the color of the text next to them.
+    val tint = LocalIconTint.current.takeOrElse { MaterialTheme.colorScheme.onSurface }
+    Image(
+        bitmap = app.icon,
+        contentDescription = null,
+        modifier = Modifier.size(size),
+        colorFilter = ColorFilter.tint(tint),
+    )
 }
+
+/** Color for monochrome app icons; rows set it to their text color. */
+val LocalIconTint = compositionLocalOf { Color.Unspecified }
 
 /** A folder-style tile showing up to four of the folder's icons in a 2×2 grid. */
 @Composable
@@ -128,7 +230,9 @@ fun FolderIcon(apps: List<AppEntry>) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             apps.take(4).chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    row.forEach { AppIcon(it, mini) }
+                    CompositionLocalProvider(LocalIconTint provides MaterialTheme.colorScheme.onSecondaryContainer) {
+                        row.forEach { AppIcon(it, mini) }
+                    }
                 }
             }
         }

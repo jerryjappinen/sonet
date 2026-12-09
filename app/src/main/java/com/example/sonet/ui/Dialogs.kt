@@ -42,7 +42,7 @@ import com.example.sonet.R
 import com.example.sonet.data.AppEntry
 import com.example.sonet.data.GroupSection
 
-/** A group (or More) opened as a popup over the home screen. [row] draws each app. */
+/** A group opened as a popup over the home screen. [row] draws each app. */
 @Composable
 fun FolderPopup(
     title: String,

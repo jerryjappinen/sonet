@@ -1,8 +1,6 @@
 <resources>
     <string name="app_name">Sonet</string>
     <string name="more">More</string>
-    <string name="move_to_more">Move to More</string>
-    <string name="move_out_of_more">Move out of More</string>
     <string name="app_info">App info</string>
     <string name="uninstall">Uninstall</string>
     <string name="open_camera">Open camera</string>
@@ -21,4 +19,12 @@
     <string name="save">Save</string>
     <string name="cancel">Cancel</string>
     <string name="choose_group">Choose group</string>
+    <string name="add_divider_below">Add divider below</string>
+    <string name="remove_divider">Remove divider</string>
+    <string name="change_wallpaper">Change wallpaper</string>
+    <string name="change_font_size">Change font size</string>
+    <string name="hide_app">Hide app</string>
+    <string name="unhide_app">Unhide app</string>
+    <string name="show_hidden_apps">Show hidden apps</string>
+    <string name="hidden_apps">Hidden apps</string>
 </resources>
