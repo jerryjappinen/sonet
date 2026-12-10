@@ -4,13 +4,13 @@ plugins {
 }
 
 android {
-    namespace = "com.example.sonet"
+    namespace = "com.lateralnord.sonetlauncher"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.example.sonet"
+        applicationId = "com.lateralnord.sonetlauncher"
         minSdk = 33
         targetSdk = 37
         versionCode = 1
