@@ -33,8 +33,10 @@ object DefaultApps {
     )
 
     /** Wallet apps for the floating button, in order of preference. */
+    const val GOOGLE_WALLET = "com.google.android.apps.walletnfcrel"
+
     val WALLET_PACKAGES = listOf(
-        "com.google.android.apps.walletnfcrel", // Google Wallet
+        GOOGLE_WALLET,
         "com.samsung.android.spay",             // Samsung Wallet
     )
 }

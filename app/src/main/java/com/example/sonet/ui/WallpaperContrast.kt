@@ -27,6 +27,11 @@ data class WallpaperContrast(
     val secondaryText: Color,
     /** Tint over the wallpaper, only with the "Wallpaper overlay" preference on. */
     val scrim: Color,
+    /**
+     * Background of the round buttons and folder tiles: a container in the same accent hue,
+     * like system apps' floating buttons, with [text] on it.
+     */
+    val container: Color,
 )
 
 /**
@@ -43,6 +48,7 @@ private fun contrastFor(context: Context, darkText: Boolean): WallpaperContrast 
             text = text,
             secondaryText = text.copy(alpha = 0.75f),
             scrim = Color.White.copy(alpha = 0.6f),
+            container = color(android.R.color.system_accent1_100),
         )
     } else {
         val text = color(android.R.color.system_accent1_100)
@@ -51,6 +57,7 @@ private fun contrastFor(context: Context, darkText: Boolean): WallpaperContrast 
             text = text,
             secondaryText = text.copy(alpha = 0.8f),
             scrim = Color.Black.copy(alpha = 0.5f),
+            container = color(android.R.color.system_accent1_700),
         )
     }
 }

@@ -24,6 +24,8 @@ data class AppEntry(
 data class ButtonApps(
     val cameraPackage: String? = null,
     val walletPackage: String? = null,
+    /** Google Wallet's own icon, as a glyph like the list's icons, when that's the wallet app. */
+    val walletIcon: ImageBitmap? = null,
 ) {
     val packages: Set<String> get() = setOfNotNull(cameraPackage, walletPackage)
 }

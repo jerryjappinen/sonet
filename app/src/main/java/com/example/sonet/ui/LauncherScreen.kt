@@ -44,6 +44,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -719,10 +721,13 @@ fun LauncherScreen(
             ) {
                 // Each button only appears when its app exists; that app is then left out of the list.
                 sections.buttons.walletPackage?.let { wallet ->
-                    RoundButton(R.drawable.ic_wallet, stringResource(R.string.open_wallet)) { openWallet(context, wallet) }
+                    // Google Wallet's own icon if it's the wallet app, otherwise Sonet's wallet icon.
+                    val icon = sections.buttons.walletIcon?.let { remember(it) { BitmapPainter(it) } }
+                        ?: painterResource(R.drawable.ic_wallet)
+                    RoundButton(icon, stringResource(R.string.open_wallet), wallpaperStyle) { openWallet(context, wallet) }
                 }
                 if (sections.buttons.cameraPackage != null) {
-                    RoundButton(R.drawable.ic_camera, stringResource(R.string.open_camera)) { openCamera(context) }
+                    RoundButton(painterResource(R.drawable.ic_camera), stringResource(R.string.open_camera), wallpaperStyle) { openCamera(context) }
                 }
             }
 
@@ -967,13 +972,16 @@ private fun AppInfoAndUninstall(app: AppEntry, closeMenu: () -> Unit) {
     }
 }
 
+/**
+ * A floating button over the wallpaper, shaped like system apps' floating buttons: the icon in
+ * the list's text colour, on the matching container colour (the same as folder tiles).
+ */
 @Composable
-private fun RoundButton(iconRes: Int, description: String, onClick: () -> Unit) {
+private fun RoundButton(icon: Painter, description: String, style: RowStyle, onClick: () -> Unit) {
     FloatingActionButton(
         onClick = onClick,
-        shape = CircleShape,
-        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        containerColor = style.container,
+        contentColor = style.text,
         // Small, soft shadow so the buttons lift slightly off the wallpaper.
         elevation = FloatingActionButtonDefaults.elevation(
             defaultElevation = 3.dp,
@@ -983,6 +991,6 @@ private fun RoundButton(iconRes: Int, description: String, onClick: () -> Unit) 
         ),
     ) {
         // A little larger than the standard 24dp; the button stays the same size.
-        Icon(painterResource(iconRes), contentDescription = description, modifier = Modifier.size(28.dp))
+        Icon(icon, contentDescription = description, modifier = Modifier.size(28.dp))
     }
 }

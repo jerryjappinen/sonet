@@ -83,12 +83,16 @@ class AppRepository(private val context: Context) {
             .sortedWith { a, b -> collator.compare(a.label, b.label) }
 
         val installed = apps.mapTo(HashSet()) { it.packageName }
+        val walletPackage = DefaultApps.WALLET_PACKAGES.firstOrNull { it in installed }
         InstalledApps(
             apps = apps,
             buttons = ButtonApps(
                 cameraPackage = resolvePackage(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
                     ?.takeIf { it in installed },
-                walletPackage = DefaultApps.WALLET_PACKAGES.firstOrNull { it in installed },
+                walletPackage = walletPackage,
+                // The button shows Google Wallet's own icon; other wallet apps get Sonet's.
+                walletIcon = apps.takeIf { walletPackage == DefaultApps.GOOGLE_WALLET }
+                    ?.firstOrNull { it.packageName == DefaultApps.GOOGLE_WALLET }?.icon,
             ),
         )
     }
