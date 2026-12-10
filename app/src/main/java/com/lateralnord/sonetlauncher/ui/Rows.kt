@@ -29,7 +29,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -47,6 +46,7 @@ import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
@@ -110,9 +110,9 @@ fun WallpaperContrast.rowStyle() = RowStyle(text, secondaryText, container, Main
  */
 @Composable
 fun surfaceRowStyle(): RowStyle {
-    val context = LocalContext.current
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val text = Color(context.getColor(if (dark) android.R.color.system_accent1_50 else android.R.color.system_accent1_900))
+    // colorResource, not Context.getColor, so the colour updates with the theme.
+    val text = colorResource(if (dark) android.R.color.system_accent1_50 else android.R.color.system_accent1_900)
     return RowStyle(
         text = text,
         secondaryText = text.copy(alpha = if (dark) 0.8f else 0.75f),

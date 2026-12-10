@@ -1,0 +1,22 @@
+Sonet is an Android home screen launcher (Kotlin, Jetpack Compose). It is installed as the
+user's home app, so it runs all the time and sees every installed app. It has no network
+access and no accounts, and should keep it that way. Pay particular attention to:
+
+- AndroidManifest.xml: new permissions (especially QUERY_ALL_PACKAGES, INTERNET, location,
+  contacts, accessibility, notification access), components that become exported, new intent
+  filters, and changes to backup, cleartext traffic or debuggable settings.
+- Anything that sends data off the device: network libraries, URLs, analytics or crash
+  reporting SDKs, or new dependencies that do so.
+- Intents built from untrusted input (other apps, widgets, notifications), implicit intents
+  that could leak data, PendingIntents without FLAG_IMMUTABLE, and starting activities by
+  component names that come from stored or external data.
+- Widgets (AppWidgetHost): trusting data from widget providers, or letting them start
+  activities on Sonet's behalf.
+- Reflection into hidden Android APIs, dynamic code loading, and running commands.
+- Logging of personal data: app usage, labels of installed apps, contacts or notification
+  content.
+- Data stored in SharedPreferences or files: anything sensitive, anything world-readable, and
+  parsing of stored data that could crash the launcher (a crash loop makes the phone hard to
+  use).
+- Build and CI changes: Gradle plugins and repositories, the Gradle wrapper, signing config,
+  and GitHub workflows (secrets exposure, untrusted input in run steps, pull_request_target).

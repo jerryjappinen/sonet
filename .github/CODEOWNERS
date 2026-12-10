@@ -1,0 +1,8 @@
+# Changes need the owner's review (with "Require review from Code Owners" on for main; see
+# RELEASING.md). Listed separately so that stays true if more owners are added for app code.
+*                                   @jerryjappinen
+/.github/                           @jerryjappinen
+/app/src/main/AndroidManifest.xml   @jerryjappinen
+/app/build.gradle.kts               @jerryjappinen
+/gradle/                            @jerryjappinen
+/scripts/                           @jerryjappinen

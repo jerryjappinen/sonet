@@ -13,3 +13,10 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Release signing and publishing credentials: kept in GitHub secrets, never in the repository.
+*.jks
+*.keystore
+*.p12
+keystore.properties
+play-service-account*.json
