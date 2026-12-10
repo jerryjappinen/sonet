@@ -126,12 +126,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     override fun ungroup(groupId: String) = groupStore.ungroup(groupId)
 
-    override fun removeDivider(dividerId: String) = editSections {
-        val k = indexOfFirst { it.id == dividerId }
-        if (k <= 0) return@editSections
-        this[k - 1].keys += removeAt(k).keys
-    }
-
     override fun saveSections(main: List<MainSection>) = editSections {
         clear()
         main.forEach { section -> add(DraftSection(section.dividerId, section.apps.mapTo(ArrayList()) { it.key })) }

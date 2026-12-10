@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.animation.animateColorAsState
@@ -119,7 +120,7 @@ private val EndDropZone = 80.dp
 // The least space kept above the first app (below the status bar). Small, so a list that
 // fits on the screen doesn't become scrollable just because of padding; a short list sits at
 // the bottom anyway, so this only shows when the list fills the screen.
-private val ListTopGap = 48.dp
+private val ListTopGap = 32.dp
 // On wide screens (tablets, landscape, foldables) the list stays this wide, centered.
 private val MaxListWidth = 600.dp
 private val DropLineHeight = 2.dp
@@ -137,7 +138,6 @@ interface LauncherActions {
     fun renameGroup(groupId: String, name: String)
     fun ungroup(groupId: String)
     fun setHidden(app: AppEntry, hidden: Boolean)
-    fun removeDivider(dividerId: String)
     /** Saves the main list's sections as given, e.g. after dragging an app or a divider. */
     fun saveSections(main: List<MainSection>)
     fun setAppListStyle(style: AppListStyle)
@@ -396,6 +396,7 @@ fun LauncherScreen(
     CompositionLocalProvider(
         LocalMenuFingerDown provides fingerDown,
         LocalAppListStyle provides appListStyle,
+        LocalSectionLineColor provides wallpaperStyle.text,
     ) {
         Box(
             Modifier
@@ -413,6 +414,19 @@ fun LauncherScreen(
                 }
                 .background(scrim)
         ) {
+            // The home screen menu, from a long press on empty space or between sections: the
+            // same either way, except where a new widget goes ([widgetSlot]).
+            val homeMenu: @Composable ColumnScope.(widgetSlot: String, close: () -> Unit) -> Unit = { widgetSlot, close ->
+                MenuItem(R.string.launcher_preferences) { close(); showPreferences = true }
+                MenuItem(R.string.change_wallpaper) { close(); openWallpaperSettings(context) }
+                MenuItem(R.string.change_font_size) { close(); openFontSizeSettings(context) }
+                // Settings above, things on the home screen below.
+                Spacer(Modifier.height(MenuGroupGap))
+                MenuItem(R.string.add_widget) { close(); widgetPickerSlot = widgetSlot }
+                MenuItem(R.string.hidden_apps, enabled = sections.hidden.isNotEmpty()) {
+                    close(); openFolder = HIDDEN_APPS
+                }
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -578,13 +592,8 @@ fun LauncherScreen(
                                     .occupies(occupied, menuKey),
                                 menuOpen = openMenu == menuKey,
                                 onDismissMenu = { openMenu = null },
-                                menu = {
-                                    // The widget goes right here, between the two sections.
-                                    MenuItem(R.string.add_widget) {
-                                        openMenu = null; widgetPickerSlot = WidgetSlot.beforeDivider(dividerId)
-                                    }
-                                    MenuItem(R.string.remove_divider) { openMenu = null; actions.removeDivider(dividerId) }
-                                },
+                                // A new widget goes right here, between the two sections.
+                                menu = { homeMenu(WidgetSlot.beforeDivider(dividerId)) { openMenu = null } },
                             )
                         }
                     }
@@ -731,19 +740,12 @@ fun LauncherScreen(
                 }
             }
 
-            // Long press on empty space: shortcuts to the system's look-and-feel settings.
+            // Long press on empty space: the home screen menu, where the finger is. A new widget
+            // goes at the top.
             emptySpaceMenuAt?.let { at ->
                 Box(Modifier.offset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }) {
                     LongPressMenu(expanded = true, onDismiss = { emptySpaceMenuAt = null }) {
-                        MenuItem(R.string.launcher_preferences) { emptySpaceMenuAt = null; showPreferences = true }
-                        MenuItem(R.string.change_wallpaper) { emptySpaceMenuAt = null; openWallpaperSettings(context) }
-                        MenuItem(R.string.change_font_size) { emptySpaceMenuAt = null; openFontSizeSettings(context) }
-                        // Settings above, things on the home screen below.
-                        Spacer(Modifier.height(MenuGroupGap))
-                        MenuItem(R.string.add_widget) { emptySpaceMenuAt = null; widgetPickerSlot = WidgetSlot.TOP }
-                        MenuItem(R.string.hidden_apps, enabled = sections.hidden.isNotEmpty()) {
-                            emptySpaceMenuAt = null; openFolder = HIDDEN_APPS
-                        }
+                        homeMenu(WidgetSlot.TOP) { emptySpaceMenuAt = null }
                     }
                 }
             }
@@ -796,6 +798,7 @@ fun LauncherScreen(
             onStrongOverlayChange = actions::setStrongOverlay,
             hideStatusBar = hideStatusBar,
             onHideStatusBarChange = actions::setHideStatusBar,
+            darkStatusBarIcons = contrast.darkText,
             onDismiss = { showPreferences = false },
         )
     }

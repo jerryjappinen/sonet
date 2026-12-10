@@ -46,6 +46,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.SideEffect
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowCompat
@@ -68,20 +69,9 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import com.example.sonet.R
 import com.example.sonet.data.AppEntry
 
-/**
- * Folder popup background: the theme's neutral surface tinted towards its secondary container
- * (the folder icon colour), so it carries the Material You palette a little more strongly.
- */
-@Composable
-private fun folderPopupColor(): Color = with(MaterialTheme.colorScheme) {
-    lerp(surfaceContainerHigh, secondaryContainer, FolderTint)
-}
-
-private const val FolderTint = 0.45f
 private const val ScrimAlpha = 0.5f
 
 /**
@@ -116,7 +106,8 @@ fun FolderPopup(
     ) {
         Surface(
             shape = RoundedCornerShape(28.dp),
-            color = folderPopupColor(),
+            // The same as the bottom sheets (widget picker, Launcher preferences) use by default.
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier
                 .padding(horizontal = 44.dp)
                 .widthIn(max = 560.dp)
@@ -198,6 +189,8 @@ fun LauncherPreferencesSheet(
     onStrongOverlayChange: (Boolean) -> Unit,
     hideStatusBar: Boolean,
     onHideStatusBarChange: (Boolean) -> Unit,
+    // Whether the home screen's text is dark (a light wallpaper): the status bar icons match it.
+    darkStatusBarIcons: Boolean,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(
@@ -208,6 +201,13 @@ fun LauncherPreferencesSheet(
         // The sheet has a window of its own, which shows the status bar unless told otherwise:
         // follow "Hide status bar" here too, so the change shows while the sheet is open.
         val view = LocalView.current
+        // That window also colours the status bar icons by the system's dark mode; above this
+        // sheet they sit on the wallpaper, so they follow the home screen's text instead. Set
+        // after every update, since the sheet resets it when it updates.
+        SideEffect {
+            val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = darkStatusBarIcons
+        }
         LaunchedEffect(hideStatusBar) {
             val window = (view.parent as? DialogWindowProvider)?.window ?: return@LaunchedEffect
             val controller = WindowCompat.getInsetsController(window, view)

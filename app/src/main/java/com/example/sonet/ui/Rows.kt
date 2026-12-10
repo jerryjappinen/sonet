@@ -27,6 +27,8 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -100,13 +102,23 @@ data class RowStyle(val text: Color, val secondaryText: Color, val container: Co
 
 fun WallpaperContrast.rowStyle() = RowStyle(text, secondaryText, container, MainListTitleSize)
 
+/**
+ * Rows in popups (folders): names and icons in the same accent tones as the main list, picked
+ * for the theme's surface rather than the wallpaper, so they stay readable on it: pale on a dark
+ * surface, deep on a light one.
+ */
 @Composable
-fun surfaceRowStyle() = RowStyle(
-    text = MaterialTheme.colorScheme.onSurface,
-    secondaryText = MaterialTheme.colorScheme.onSurfaceVariant,
-    container = MaterialTheme.colorScheme.primaryContainer,
-    titleSize = PopupTitleSize,
-)
+fun surfaceRowStyle(): RowStyle {
+    val context = LocalContext.current
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val text = Color(context.getColor(if (dark) android.R.color.system_accent1_100 else android.R.color.system_accent1_800))
+    return RowStyle(
+        text = text,
+        secondaryText = text.copy(alpha = if (dark) 0.8f else 0.75f),
+        container = MaterialTheme.colorScheme.primaryContainer,
+        titleSize = PopupTitleSize,
+    )
+}
 
 private const val PressedScale = 0.95f
 private const val PressedAlpha = 0.7f
@@ -251,18 +263,20 @@ fun StartGapRow(active: Boolean, lineOffset: Dp, modifier: Modifier = Modifier) 
 
 @Composable
 private fun SectionLine() {
+    val color = LocalSectionLineColor.current.takeOrElse { MaterialTheme.colorScheme.primary }
     Box(
         Modifier
             .padding(horizontal = sideMargin(RowHorizontalPadding, LocalAppListStyle.current))
             .fillMaxWidth()
             .height(2.dp)
-            .background(MaterialTheme.colorScheme.primary, CircleShape)
+            .background(color, CircleShape)
     )
 }
 
 /**
  * The empty space between sections of the main list, with its long-press [menu]. It's blank
- * unless [active] (being dragged) or its menu is open; then an accent line shows what's held.
+ * unless [active] (being dragged, or an app held over it to start a section here); then an
+ * accent line shows where it will go.
  */
 @Composable
 fun DividerRow(
@@ -280,7 +294,7 @@ fun DividerRow(
             .then(gestures),
         contentAlignment = Alignment.Center,
     ) {
-        if (active || menuOpen) SectionLine()
+        if (active) SectionLine()
         LongPressMenu(expanded = menuOpen, onDismiss = onDismissMenu, content = menu)
     }
 }
@@ -329,6 +343,12 @@ fun DragGhost(app: AppEntry, pointer: () -> Offset, style: RowStyle, iconSize: D
         }
     }
 }
+
+/**
+ * Colour of the line that shows where a dragged app or section will land; the main list sets
+ * it to its text colour, so it follows the wallpaper rather than the system dark mode.
+ */
+val LocalSectionLineColor = compositionLocalOf { Color.Unspecified }
 
 /** Color for monochrome app icons; rows set it to their text color. */
 val LocalIconTint = compositionLocalOf { Color.Unspecified }
