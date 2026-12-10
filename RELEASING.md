@@ -33,8 +33,8 @@ tell which release is newer.
 
 **Google Play:** if this release should go to a different track than the last one (for
 example from internal testing to production), change the `PLAY_TRACK` and
-`PLAY_RELEASE_STATUS` repository variables first; see [step 9 of the
-setup](RELEASE_SETUP.md#9-turn-on-uploads-from-github).
+`PLAY_RELEASE_STATUS` repository variables first; see [step 8 of the
+setup](RELEASE_SETUP.md#8-turn-on-uploads-from-github).
 
 ## 3. Tag the release
 
