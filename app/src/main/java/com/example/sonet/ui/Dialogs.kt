@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.RadioButton
 import androidx.compose.ui.semantics.Role
 import com.example.sonet.data.AppListStyle
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,6 +45,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.SideEffect
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowInsetsCompat
@@ -191,6 +197,9 @@ fun LauncherPreferencesSheet(
     onHideStatusBarChange: (Boolean) -> Unit,
     // Whether the home screen's text is dark (a light wallpaper): the status bar icons match it.
     darkStatusBarIcons: Boolean,
+    // Open the system's own settings for these.
+    onChangeWallpaper: () -> Unit,
+    onChangeFontSize: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(
@@ -216,18 +225,18 @@ fun LauncherPreferencesSheet(
             else controller.show(WindowInsetsCompat.Type.statusBars())
         }
         Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
-            Text(
-                stringResource(R.string.launcher_preferences),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(bottom = 12.dp),
-            )
-            // App list style.
-            Column(Modifier.selectableGroup()) {
+            // App list style: one button per style, side by side, each showing its layout.
+            Row(
+                Modifier.selectableGroup().padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 AppListStyle.entries.forEach { style ->
-                    RadioRow(
+                    StyleButton(
+                        icon = style.icon,
                         label = stringResource(style.label),
                         selected = style == appListStyle,
                         onClick = { onAppListStyleChange(style) },
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
@@ -242,7 +251,40 @@ fun LauncherPreferencesSheet(
                 checked = hideStatusBar,
                 onCheckedChange = onHideStatusBarChange,
             )
+            // Shortcuts to the system settings that change how the home screen looks.
+            Spacer(Modifier.height(16.dp))
+            LinkRow(stringResource(R.string.change_wallpaper), onChangeWallpaper)
+            LinkRow(stringResource(R.string.change_font_size), onChangeFontSize)
         }
+    }
+}
+
+private val AppListStyle.icon: Int
+    get() = when (this) {
+        AppListStyle.LeftWithIcons -> R.drawable.ic_list_left_with_icons
+        AppListStyle.Left -> R.drawable.ic_list_left
+        AppListStyle.Centered -> R.drawable.ic_list_centered
+    }
+
+/**
+ * One choice of several, as a button with an icon (and [label] for screen readers): filled in
+ * the accent colour when [selected], plain otherwise.
+ */
+@Composable
+private fun StyleButton(icon: Int, label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val container by animateColorAsState(if (selected) colors.secondaryContainer else colors.surfaceContainerHighest, label = "styleButton")
+    val content by animateColorAsState(if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant, label = "styleButtonIcon")
+    Box(
+        modifier
+            .height(56.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(container)
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(icon), contentDescription = null, tint = content)
     }
 }
 
@@ -252,6 +294,20 @@ private val AppListStyle.label: Int
         AppListStyle.Left -> R.string.app_list_style_left
         AppListStyle.Centered -> R.string.app_list_style_centered
     }
+
+/** A label that opens something elsewhere (a system settings screen); the whole row is the touch target. */
+@Composable
+private fun LinkRow(label: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
+}
 
 /** A label with a switch at the end; the whole row is the touch target. */
 @Composable
@@ -267,22 +323,5 @@ private fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean
         Spacer(Modifier.width(16.dp))
         // The row handles the toggle, so the switch itself doesn't need to.
         Switch(checked = checked, onCheckedChange = null)
-    }
-}
-
-/** A radio button with its label; the whole row is the touch target. */
-@Composable
-private fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // The row handles the click, so the button itself doesn't need to.
-        RadioButton(selected = selected, onClick = null)
-        Spacer(Modifier.width(16.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge)
     }
 }

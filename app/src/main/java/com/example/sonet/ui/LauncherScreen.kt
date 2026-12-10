@@ -112,8 +112,6 @@ private val FoldersGap = 24.dp
 // Long-press menu text: the size of list titles in the system Settings app. In sp, so it
 // follows the system font size.
 private val MenuItemTextStyle = TextStyle(fontSize = 20.sp, lineHeight = 26.sp)
-// Space between groups of items in a long-press menu.
-private val MenuGroupGap = 16.dp
 // How far above the first app, or below the last one when there are no folders, a drop still
 // starts a new section.
 private val EndDropZone = 80.dp
@@ -417,12 +415,8 @@ fun LauncherScreen(
             // The home screen menu, from a long press on empty space or between sections: the
             // same either way, except where a new widget goes ([widgetSlot]).
             val homeMenu: @Composable ColumnScope.(widgetSlot: String, close: () -> Unit) -> Unit = { widgetSlot, close ->
-                MenuItem(R.string.launcher_preferences) { close(); showPreferences = true }
-                MenuItem(R.string.change_wallpaper) { close(); openWallpaperSettings(context) }
-                MenuItem(R.string.change_font_size) { close(); openFontSizeSettings(context) }
-                // Settings above, things on the home screen below.
-                Spacer(Modifier.height(MenuGroupGap))
                 MenuItem(R.string.add_widget) { close(); widgetPickerSlot = widgetSlot }
+                MenuItem(R.string.preferences) { close(); showPreferences = true }
                 MenuItem(R.string.hidden_apps, enabled = sections.hidden.isNotEmpty()) {
                     close(); openFolder = HIDDEN_APPS
                 }
@@ -799,6 +793,8 @@ fun LauncherScreen(
             hideStatusBar = hideStatusBar,
             onHideStatusBarChange = actions::setHideStatusBar,
             darkStatusBarIcons = contrast.darkText,
+            onChangeWallpaper = { openWallpaperSettings(context) },
+            onChangeFontSize = { openFontSizeSettings(context) },
             onDismiss = { showPreferences = false },
         )
     }
