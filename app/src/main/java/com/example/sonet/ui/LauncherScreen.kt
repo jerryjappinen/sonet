@@ -784,7 +784,7 @@ fun LauncherScreen(
     }
 
     if (showPreferences) {
-        LauncherPreferencesDialog(
+        LauncherPreferencesSheet(
             appListStyle = appListStyle,
             onAppListStyleChange = actions::setAppListStyle,
             strongOverlay = strongOverlay,

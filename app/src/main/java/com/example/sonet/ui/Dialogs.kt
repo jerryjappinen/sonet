@@ -46,6 +46,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Switch
 import androidx.compose.foundation.selection.toggleable
@@ -176,11 +184,14 @@ fun GroupNameDialog(
 }
 
 /**
- * Launcher preferences, from the home screen's long-press menu. Choices apply (and are saved)
- * as soon as they're picked; Done just closes the dialog.
+ * Launcher preferences, from the home screen's long-press menu: a bottom sheet only as tall as
+ * its contents, with no dimming behind it, so each choice shows on the home screen right away.
+ * Choices apply (and are saved) as soon as they're picked. Swiping the sheet down, tapping the
+ * home screen above it, or Back closes it.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LauncherPreferencesDialog(
+fun LauncherPreferencesSheet(
     appListStyle: AppListStyle,
     onAppListStyleChange: (AppListStyle) -> Unit,
     strongOverlay: Boolean,
@@ -189,38 +200,50 @@ fun LauncherPreferencesDialog(
     onHideStatusBarChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.launcher_preferences)) },
-        text = {
-            Column {
-                // App list style.
-                Column(Modifier.selectableGroup()) {
-                    AppListStyle.entries.forEach { style ->
-                        RadioRow(
-                            label = stringResource(style.label),
-                            selected = style == appListStyle,
-                            onClick = { onAppListStyleChange(style) },
-                        )
-                    }
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        scrimColor = Color.Transparent,
+    ) {
+        // The sheet has a window of its own, which shows the status bar unless told otherwise:
+        // follow "Hide status bar" here too, so the change shows while the sheet is open.
+        val view = LocalView.current
+        LaunchedEffect(hideStatusBar) {
+            val window = (view.parent as? DialogWindowProvider)?.window ?: return@LaunchedEffect
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (hideStatusBar) controller.hide(WindowInsetsCompat.Type.statusBars())
+            else controller.show(WindowInsetsCompat.Type.statusBars())
+        }
+        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
+            Text(
+                stringResource(R.string.launcher_preferences),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
+            // App list style.
+            Column(Modifier.selectableGroup()) {
+                AppListStyle.entries.forEach { style ->
+                    RadioRow(
+                        label = stringResource(style.label),
+                        selected = style == appListStyle,
+                        onClick = { onAppListStyleChange(style) },
+                    )
                 }
-                Spacer(Modifier.height(16.dp))
-                SwitchRow(
-                    label = stringResource(R.string.strong_overlay),
-                    checked = strongOverlay,
-                    onCheckedChange = onStrongOverlayChange,
-                )
-                SwitchRow(
-                    label = stringResource(R.string.hide_status_bar),
-                    checked = hideStatusBar,
-                    onCheckedChange = onHideStatusBarChange,
-                )
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.done)) }
-        },
-    )
+            Spacer(Modifier.height(16.dp))
+            SwitchRow(
+                label = stringResource(R.string.strong_overlay),
+                checked = strongOverlay,
+                onCheckedChange = onStrongOverlayChange,
+            )
+            SwitchRow(
+                label = stringResource(R.string.hide_status_bar),
+                checked = hideStatusBar,
+                onCheckedChange = onHideStatusBarChange,
+            )
+        }
+    }
 }
 
 private val AppListStyle.label: Int

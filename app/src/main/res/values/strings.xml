@@ -19,7 +19,6 @@
     <string name="app_list_style_left_with_icons">Left with icons</string>
     <string name="app_list_style_left">Left</string>
     <string name="app_list_style_centered">Centered</string>
-    <string name="done">Done</string>
     <string name="strong_overlay">Wallpaper overlay</string>
     <string name="hide_status_bar">Hide status bar</string>
     <string name="change_wallpaper">Change wallpaper</string>
