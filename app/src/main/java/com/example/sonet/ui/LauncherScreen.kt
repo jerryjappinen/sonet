@@ -62,6 +62,7 @@ import com.example.sonet.data.AppEntry
 import com.example.sonet.data.AppListStyle
 import com.example.sonet.data.AppSections
 import com.example.sonet.data.MainSection
+import com.example.sonet.data.withNewFirstSection
 import com.example.sonet.data.withNewSection
 import java.util.UUID
 import com.example.sonet.data.withAppIn
@@ -79,7 +80,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private val FabAreaHeight = 176.dp // keeps the last rows clear of the floating buttons
+// Space below the last row: keeps it clear of the floating buttons, and away from the bottom
+// edge when a long list is scrolled to the end.
+private val FabAreaHeight = 120.dp
 private val DragIconSize = 48.dp
 private val AutoScrollEdge = 96.dp
 // How far past a folder popup's edge an app must be dragged to leave the folder.
@@ -88,10 +91,13 @@ private val FoldersGap = 24.dp
 // Long-press menu text: the size of list titles in the system Settings app. In sp, so it
 // follows the system font size.
 private val MenuItemTextStyle = TextStyle(fontSize = 20.sp, lineHeight = 26.sp)
-// How far below the last app a drop still starts a new section, when there are no folders.
+// How far above the first app, or below the last one when there are no folders, a drop still
+// starts a new section.
 private val EndDropZone = 80.dp
-// Space above the first app when the list fills the screen, so it isn't up in the corner.
-private val ListTopGap = 120.dp
+// The least space kept above the first app (below the status bar). Small, so a list that
+// fits on the screen doesn't become scrollable just because of padding; a short list sits at
+// the bottom anyway, so this only shows when the list fills the screen.
+private val ListTopGap = 48.dp
 // On wide screens (tablets, landscape, foldables) the list stays this wide, centered.
 private val MaxListWidth = 600.dp
 
@@ -200,6 +206,8 @@ fun LauncherScreen(
             is DropTarget.Section -> commitSections(sections.main.withAppIn(app, target.dividerId))
             is DropTarget.NewSection ->
                 commitSections(sections.main.withNewSection(app, target.beforeDividerId, UUID.randomUUID().toString()))
+            DropTarget.NewFirstSection ->
+                commitSections(sections.main.withNewFirstSection(app, UUID.randomUUID().toString()))
             null -> Unit
         }
     }
@@ -221,6 +229,10 @@ fun LauncherScreen(
             }
             is DropTarget.NewSection -> {
                 commitSections(sections.main.withNewSection(app, target.beforeDividerId, UUID.randomUUID().toString()))
+                actions.removeFromGroup(app)
+            }
+            DropTarget.NewFirstSection -> {
+                commitSections(sections.main.withNewFirstSection(app, UUID.randomUUID().toString()))
                 actions.removeFromGroup(app)
             }
             null -> actions.removeFromGroup(app)
@@ -326,6 +338,21 @@ fun LauncherScreen(
                     bottom = navBarPadding.calculateBottomPadding() + FabAreaHeight,
                 ),
             ) {
+                // The empty space above the first app is where a new first section starts.
+                if (mainSections.isNotEmpty()) {
+                    item(key = "start-gap") {
+                        StartGapRow(
+                            active = drag.hovered == DropTarget.NewFirstSection,
+                            lineOffset = FoldersGap / 2,
+                            modifier = Modifier.animateItem().dropTarget(
+                                drag,
+                                DropTarget.NewFirstSection,
+                                extendAbovePx = with(density) { EndDropZone.toPx() },
+                            ),
+                        )
+                    }
+                }
+
                 mainSections.forEachIndexed { sectionIndex, section ->
                     val sectionTarget = DropTarget.Section(section.dividerId)
                     if (sectionIndex > 0 && section.dividerId != null) {

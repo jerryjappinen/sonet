@@ -234,6 +234,22 @@ fun EndGapRow(active: Boolean, lineOffset: Dp, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Takes no space at the start of the list; while an app is dragged into the space above the
+ * first app ([active]), shows a line there where its new section would start.
+ */
+@Composable
+fun StartGapRow(active: Boolean, lineOffset: Dp, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(0.dp)) {
+        if (active) {
+            Box(
+                Modifier.fillMaxWidth().requiredHeight(lineOffset * 2).offset(y = -lineOffset),
+                contentAlignment = Alignment.Center,
+            ) { SectionLine() }
+        }
+    }
+}
+
 @Composable
 private fun SectionLine() {
     Box(
