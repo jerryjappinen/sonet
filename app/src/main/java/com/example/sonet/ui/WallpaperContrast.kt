@@ -3,6 +3,7 @@ package com.example.sonet.ui
 import android.app.Activity
 import android.app.WallpaperColors
 import android.app.WallpaperManager
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.Composable
@@ -29,22 +30,32 @@ data class WallpaperContrast(
     val textShadow: Shadow?,
 )
 
-private fun contrastFor(darkText: Boolean) = if (darkText) {
-    WallpaperContrast(
-        darkText = true,
-        text = Color(0xFF111111),
-        secondaryText = Color(0xB3111111),
-        scrim = Color.White.copy(alpha = 0.35f),
-        textShadow = null,
-    )
-} else {
-    WallpaperContrast(
-        darkText = false,
-        text = Color.White,
-        secondaryText = Color(0xCCFFFFFF),
-        scrim = Color.Black.copy(alpha = 0.35f),
-        textShadow = Shadow(Color.Black.copy(alpha = 0.45f), blurRadius = 8f),
-    )
+/**
+ * Text and icons use the system's Material You accent palette, the same tones the lock-screen
+ * clock uses, so the list matches the round buttons and folders: a deep accent tone on light
+ * wallpapers, a pale one on dark wallpapers.
+ */
+private fun contrastFor(context: Context, darkText: Boolean): WallpaperContrast {
+    fun color(res: Int) = Color(context.getColor(res))
+    return if (darkText) {
+        val text = color(android.R.color.system_accent1_800)
+        WallpaperContrast(
+            darkText = true,
+            text = text,
+            secondaryText = text.copy(alpha = 0.75f),
+            scrim = Color.White.copy(alpha = 0.35f),
+            textShadow = null,
+        )
+    } else {
+        val text = color(android.R.color.system_accent1_100)
+        WallpaperContrast(
+            darkText = false,
+            text = text,
+            secondaryText = text.copy(alpha = 0.8f),
+            scrim = Color.Black.copy(alpha = 0.25f),
+            textShadow = Shadow(Color.Black.copy(alpha = 0.45f), blurRadius = 8f),
+        )
+    }
 }
 
 /**
@@ -77,7 +88,7 @@ fun rememberWallpaperContrast(): WallpaperContrast {
         }
     }
 
-    return remember(darkText) { contrastFor(darkText) }
+    return remember(darkText) { contrastFor(context, darkText) }
 }
 
 private fun WallpaperColors?.supportsDarkText(): Boolean =

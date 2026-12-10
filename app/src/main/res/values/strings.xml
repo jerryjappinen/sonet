@@ -7,10 +7,6 @@
     <string name="open_wallet">Open wallet</string>
     <string name="no_camera">No camera app found</string>
     <string name="no_wallet">No wallet app found</string>
-    <string name="add_to_group">Add to group…</string>
-    <string name="move_to_group">Move to group…</string>
-    <string name="remove_from_group">Remove from group</string>
-    <string name="new_group">New group…</string>
     <string name="new_group_title">Name group</string>
     <string name="rename_group_title">Rename group</string>
     <string name="group_name">Group name</string>
@@ -18,13 +14,10 @@
     <string name="ungroup">Ungroup</string>
     <string name="save">Save</string>
     <string name="cancel">Cancel</string>
-    <string name="choose_group">Choose group</string>
-    <string name="add_divider_below">Add divider below</string>
     <string name="remove_divider">Remove divider</string>
     <string name="change_wallpaper">Change wallpaper</string>
     <string name="change_font_size">Change font size</string>
     <string name="hide_app">Hide app</string>
     <string name="unhide_app">Unhide app</string>
-    <string name="show_hidden_apps">Show hidden apps</string>
     <string name="hidden_apps">Hidden apps</string>
 </resources>

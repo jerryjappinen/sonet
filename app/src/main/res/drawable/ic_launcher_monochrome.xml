@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Sonet app icon, monochrome layer for themed icons (Android 13+): the diamond mark as a
+  single-colour outline. The system ignores the colour and tints it to match the wallpaper.
+  Same placement as the foreground layer.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:translateX="18"
+        android:translateY="18"
+        android:scaleX="1.125"
+        android:scaleY="1.125">
+        <path
+            android:pathData="M42.9495,31.0674L38.565,11.7899C38.3749,10.954 37.2971,10.7164 36.7726,11.3946L21.4236,31.2432C21.053,31.7224 20.9162,32.3421 21.0505,32.9326L25.435,52.2101C25.6251,53.046 26.7029,53.2836 27.2274,52.6054L42.5764,32.7568C42.947,32.2776 43.0838,31.6579 42.9495,31.0674Z"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="3"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M42.9499,31.0674C40.5,29.5 36.5151,31.0674 32.5075,32C28.5,32.9326 23,34 21.4262,31.2432C21.0556,31.7224 20.9162,32.3421 21.0505,32.9326L25.4351,52.2101C25.6252,53.046 26.703,53.2836 27.2275,52.6054L42.5768,32.7568C42.9474,32.2776 43.0842,31.658 42.9499,31.0674Z"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="3"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

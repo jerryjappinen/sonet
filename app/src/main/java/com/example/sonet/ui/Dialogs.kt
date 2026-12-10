@@ -1,14 +1,26 @@
 package com.example.sonet.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,44 +38,85 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import com.example.sonet.R
 import com.example.sonet.data.AppEntry
-import com.example.sonet.data.GroupSection
 
-/** A group opened as a popup over the home screen. [row] draws each app. */
+/**
+ * Folder popup background: the theme's neutral surface tinted towards its secondary container
+ * (the folder icon colour), so it carries the Material You palette a little more strongly.
+ */
+@Composable
+private fun folderPopupColor(): Color = with(MaterialTheme.colorScheme) {
+    lerp(surfaceContainerHigh, secondaryContainer, FolderTint)
+}
+
+private const val FolderTint = 0.45f
+private const val ScrimAlpha = 0.5f
+
+/**
+ * A group opened as a popup over the home screen. [row] draws each app.
+ *
+ * Drawn inside the home screen's own window rather than as a dialog, so an app dragged out of
+ * it can carry on into the main list in the same gesture. [hidden] fades it out (while such a
+ * drag is under way) but keeps it composed, since the row being dragged owns the gesture.
+ * [onBounds] reports where the panel is on screen.
+ */
 @Composable
 fun FolderPopup(
     title: String,
     apps: List<AppEntry>,
     onDismiss: () -> Unit,
+    hidden: Boolean = false,
+    onBounds: (Rect) -> Unit = {},
     row: @Composable (AppEntry) -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    var panel by remember { mutableStateOf(Rect.Zero) }
+    val appear = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, tween(durationMillis = 160)) }
+    val visible by animateFloatAsState(if (hidden) 0f else 1f, tween(durationMillis = 150), label = "folder")
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = appear.value * visible }
+            .background(Color.Black.copy(alpha = ScrimAlpha))
+            // Taps outside the panel close it; the panel itself sits on top and blocks the list.
+            .pointerInput(Unit) { detectTapGestures { if (it !in panel) onDismiss() } },
+        contentAlignment = Alignment.Center,
+    ) {
         Surface(
             shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = folderPopupColor(),
+            modifier = Modifier
+                .padding(horizontal = 44.dp)
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val scale = 0.92f + 0.08f * appear.value
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .onGloballyPositioned { panel = it.boundsInRoot(); onBounds(panel) },
         ) {
-            Column(Modifier.padding(vertical = 20.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-                )
-                Spacer(Modifier.size(8.dp))
-                LazyColumn(Modifier.heightIn(max = 480.dp)) {
+            // Just the apps, no visible title (it's kept for screen readers). The padding is part
+            // of the list, so scrolled rows run all the way to the panel's rounded edges.
+            Column(Modifier.semantics { paneTitle = title }) {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 560.dp),
+                    contentPadding = PaddingValues(vertical = 16.dp),
+                ) {
                     items(apps, key = { it.key }) { row(it) }
                 }
             }
@@ -110,60 +163,4 @@ fun GroupNameDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
     )
-}
-
-/** Lets the user pick an existing group for an app, or start a new one. */
-@Composable
-fun GroupPickerDialog(
-    groups: List<GroupSection>,
-    onPick: (String) -> Unit,
-    onNewGroup: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.choose_group)) },
-        text = {
-            LazyColumn(Modifier.heightIn(max = 400.dp)) {
-                items(groups, key = { it.group.id }) { section ->
-                    PickerRow(onClick = { onPick(section.group.id) }) {
-                        FolderIcon(section.apps)
-                        Spacer(Modifier.width(16.dp))
-                        Text(section.group.name, style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
-                item(key = "new") {
-                    PickerRow(onClick = onNewGroup) {
-                        androidx.compose.material3.Icon(
-                            painter = painterResource(R.drawable.ic_add),
-                            contentDescription = null,
-                            modifier = Modifier.size(IconSize),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                        Spacer(Modifier.width(16.dp))
-                        Text(
-                            stringResource(R.string.new_group),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-        },
-    )
-}
-
-@Composable
-private fun PickerRow(onClick: () -> Unit, content: @Composable () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) { content() }
 }

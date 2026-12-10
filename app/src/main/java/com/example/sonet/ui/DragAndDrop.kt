@@ -189,20 +189,20 @@ fun Modifier.dropTarget(
 }
 
 /**
- * Long press for rows that only have a menu. [onLongPress] gives feedback while held;
- * [onRelease] fires when the finger lifts, which is when the menu should open: a popup
- * window appearing while the finger is still down stops touch events reaching the
- * main window and leads to an ANR.
+ * Long press for rows that only have a menu. [onLongPress] fires as soon as the press is
+ * recognised (open the menu then, see [LocalMenuFingerDown]); [onEnd] when the finger lifts
+ * or the gesture is cancelled.
  */
 @Composable
-fun Modifier.longPress(key: Any, onLongPress: () -> Unit, onRelease: () -> Unit): Modifier =
-    longPressDrag(key, onLongPress = { onLongPress() }, onDrag = {}, onRelease = onRelease, onCancel = {})
+fun Modifier.longPress(key: Any, onLongPress: () -> Unit, onEnd: () -> Unit): Modifier =
+    longPressDrag(key, onLongPress = { onLongPress() }, onDrag = {}, onRelease = onEnd, onCancel = onEnd)
 
 /**
  * Long press then (optionally) drag. [onLongPress] fires when the press is recognised and
  * [onDrag] for each move, both with root coordinates; [onRelease] or [onCancel] ends it.
  * All events after the long press are consumed, so a plain tap handler on the same row
- * (placed *before* this modifier) doesn't fire on release.
+ * (placed *before* this modifier) doesn't fire on release. A touch the system cancels ends in
+ * [onCancel], not [onRelease], so it never drops anything.
  */
 @Composable
 fun Modifier.longPressDrag(
@@ -230,11 +230,14 @@ fun Modifier.longPressDrag(
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == longPress.id } ?: break
-                        event.changes.forEach { it.consume() }
                         if (change.changedToUpIgnoreConsumed()) {
-                            released = true
+                            // When the system cancels the touch, Compose sends a synthetic "up"
+                            // that is already consumed. Only a real lift of the finger is a drop.
+                            released = !change.isConsumed
+                            event.changes.forEach { it.consume() }
                             break
                         }
+                        event.changes.forEach { it.consume() }
                         currentOnDrag(holder.toRoot(change.position))
                     }
                 } finally {
@@ -261,17 +264,17 @@ fun Modifier.occupies(areas: OccupiedAreas, key: Any): Modifier {
 
 /**
  * Long press on empty space: anywhere not inside [areas]. Scrolling cancels it. As with
- * [longPress], [onLongPress] gives feedback while held and [onRelease] opens the menu, at
- * the position (in root coordinates) where the press happened.
+ * [longPress], [onLongPress] fires as soon as the press is recognised, with the position (in
+ * root coordinates) where it happened, and [onEnd] when the finger lifts.
  */
 @Composable
 fun Modifier.longPressOnEmptySpace(
     areas: OccupiedAreas,
-    onLongPress: () -> Unit,
-    onRelease: (Offset) -> Unit,
+    onLongPress: (Offset) -> Unit,
+    onEnd: () -> Unit,
 ): Modifier {
     val currentOnLongPress by rememberUpdatedState(onLongPress)
-    val currentOnRelease by rememberUpdatedState(onRelease)
+    val currentOnEnd by rememberUpdatedState(onEnd)
     val holder = remember { CoordinatesHolder() }
     return onGloballyPositioned { holder.coordinates = it }
         .pointerInput(areas) {
@@ -280,15 +283,16 @@ fun Modifier.longPressOnEmptySpace(
                 val position = holder.toRoot(down.position)
                 if (position in areas) return@awaitEachGesture
                 val longPress = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
-                currentOnLongPress()
-                while (true) {
-                    val event = awaitPointerEvent()
-                    val change = event.changes.firstOrNull { it.id == longPress.id } ?: return@awaitEachGesture
-                    event.changes.forEach { it.consume() }
-                    if (change.changedToUpIgnoreConsumed()) {
-                        currentOnRelease(position)
-                        return@awaitEachGesture
+                currentOnLongPress(position)
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == longPress.id } ?: break
+                        event.changes.forEach { it.consume() }
+                        if (change.changedToUpIgnoreConsumed()) break
                     }
+                } finally {
+                    currentOnEnd()
                 }
             }
         }

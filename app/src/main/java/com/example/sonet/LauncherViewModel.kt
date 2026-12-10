@@ -81,17 +81,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     override fun ungroup(groupId: String) = groupStore.ungroup(groupId)
 
-    override fun addDividerBelow(app: AppEntry) = editSections {
-        val k = indexOfFirst { app.key in it.keys }
-        if (k < 0) return@editSections
-        val keys = this[k].keys
-        val below = keys.subList(keys.indexOf(app.key) + 1, keys.size)
-        if (below.isEmpty()) return@editSections
-        val moved = below.toList()
-        below.clear()
-        add(k + 1, DraftSection(UUID.randomUUID().toString(), moved.toMutableList()))
-    }
-
     override fun removeDivider(dividerId: String) = editSections {
         val k = indexOfFirst { it.id == dividerId }
         if (k <= 0) return@editSections
