@@ -17,8 +17,9 @@ data class AppGroup(
 )
 
 /**
- * Persists the user's app groups. An app belongs to at most one group, and a group
- * is deleted once its last app is removed from it.
+ * Persists the user's app groups. An app belongs to at most one group, and a group always
+ * holds at least [MIN_MEMBERS] apps: one left with fewer is ungrouped, its app going back
+ * to the main list.
  */
 class GroupStore(context: Context) {
     private val prefs = context.getSharedPreferences("app_groups", Context.MODE_PRIVATE)
@@ -33,6 +34,9 @@ class GroupStore(context: Context) {
         return id
     }
 
+    /** Whether the launcher has run before: [seedDefaultsOnce] has been called. */
+    val defaultsSeeded: Boolean get() = prefs.getBoolean(KEY_SEEDED, false)
+
     /**
      * Creates the default groups the first time the launcher runs. [defaults] maps a group
      * name to its members; members already in a group are skipped, as are groups that would
@@ -44,7 +48,7 @@ class GroupStore(context: Context) {
         val grouped = buildList {
             defaults.forEach { (name, members) ->
                 val fresh = members.filterNot { it in alreadyGrouped }
-                if (fresh.size >= 2) {
+                if (fresh.size >= MIN_MEMBERS) {
                     create(name, fresh)
                     addAll(fresh)
                 }
@@ -56,13 +60,13 @@ class GroupStore(context: Context) {
 
     /**
      * Creates a group once, the first time it's asked for under [flag]; later calls do nothing.
-     * Members already in a group are skipped; an empty group isn't created.
+     * Members already in a group are skipped; a group of fewer than [MIN_MEMBERS] isn't created.
      */
     fun createOnce(flag: String, name: String, members: List<String>) {
         if (prefs.getBoolean(flag, false)) return
         val alreadyGrouped = _groups.value.flatMapTo(HashSet()) { it.members }
         val fresh = members.filterNot { it in alreadyGrouped }
-        if (fresh.isNotEmpty()) create(name, fresh)
+        if (fresh.size >= MIN_MEMBERS) create(name, fresh)
         prefs.edit { putBoolean(flag, true) }
     }
 
@@ -80,11 +84,18 @@ class GroupStore(context: Context) {
 
     fun removeMember(member: String) = update { groups -> groups.withoutMembers(listOf(member)) }
 
-    private fun List<AppGroup>.withoutMembers(members: List<String>): List<AppGroup> =
-        map { it.copy(members = it.members - members.toSet()) }.filter { it.members.isNotEmpty() }
+    /** Takes out of their groups every member for which [gone] is true, e.g. uninstalled apps. */
+    fun removeMembersWhere(gone: (String) -> Boolean) {
+        val members = _groups.value.flatMap { it.members }.filter(gone)
+        if (members.isNotEmpty()) update { groups -> groups.withoutMembers(members) }
+    }
 
+    private fun List<AppGroup>.withoutMembers(members: List<String>): List<AppGroup> =
+        map { it.copy(members = it.members - members.toSet()) }
+
+    /** Every change goes through here, so no change can leave a group too small. */
     private fun update(transform: (List<AppGroup>) -> List<AppGroup>) {
-        val next = transform(_groups.value)
+        val next = transform(_groups.value).withoutSmallGroups()
         prefs.edit { putString(KEY, write(next)) }
         _groups.value = next
     }
@@ -101,6 +112,10 @@ class GroupStore(context: Context) {
             )
         }
     }.getOrDefault(emptyList())
+        // Launchers from before the minimum may have saved one-app groups.
+        .withoutSmallGroups()
+
+    private fun List<AppGroup>.withoutSmallGroups() = filter { it.members.size >= MIN_MEMBERS }
 
     private fun write(groups: List<AppGroup>): String = JSONArray().apply {
         groups.forEach { group ->
@@ -114,6 +129,8 @@ class GroupStore(context: Context) {
 
     companion object {
         const val MORE_FLAG = "more_seeded"
+        /** A group of one app is just that app: it's ungrouped instead. */
+        const val MIN_MEMBERS = 2
         private const val KEY = "groups"
         private const val KEY_SEEDED = "defaults_seeded"
     }

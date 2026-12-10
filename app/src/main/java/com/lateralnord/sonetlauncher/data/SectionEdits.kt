@@ -37,7 +37,7 @@ fun List<MainSection>.withNewSection(app: AppEntry, beforeDividerId: String?, ne
 
 /**
  * The main-list sections with [app] moved into a section of its own at the very top. The first
- * section is the one no divider claims, so [app] takes that place, and the apps that were in
+ * section is the one without a divider, so [app] takes that place, and the apps that were in
  * it move below a new divider, [newId]. A section left empty disappears with its divider.
  */
 fun List<MainSection>.withNewFirstSection(app: AppEntry, newId: String): List<MainSection> {

@@ -2,9 +2,16 @@ package com.lateralnord.sonetlauncher.data
 
 /** Out-of-the-box organisation. Users can change all of it from the long-press menus. */
 object DefaultApps {
+    /**
+     * Hidden the first time the launcher runs: reached in other ways (Settings from the
+     * notification shade). They're in Hidden apps, from the home screen's long-press menu.
+     */
+    val HIDDEN_PACKAGES = setOf(
+        "com.android.settings", // Settings
+    )
+
     /** Always start in More, on top of the "untouched system app" heuristic. */
     val MORE_PACKAGES = setOf(
-        "com.android.settings",                             // Settings
         "com.google.android.apps.safetyhub",                // Safety
         "com.google.android.apps.accessibility.voiceaccess", // Voice Access
         "com.android.stk",                                  // SIM toolkit

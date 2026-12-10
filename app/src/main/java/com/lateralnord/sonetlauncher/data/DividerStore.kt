@@ -10,27 +10,57 @@ import org.json.JSONObject
 
 /**
  * A divider in the main list and the apps in the section below it ([members] are
- * [AppEntry.key]s). Apps that no divider claims form the first section, so newly
- * installed apps, and apps taken out of a folder, land at the top.
+ * [AppEntry.key]s).
  */
 data class Divider(
     val id: String,
     val members: List<String>,
 )
 
-/** Persists the main list's dividers, top to bottom. */
+/**
+ * How the main list is split into sections, top to bottom: the first section, holding [top],
+ * then a section below each of [dividers]. Apps that no section claims (newly installed apps,
+ * apps taken out of a folder) join the section below [defaultDividerId], or the first section
+ * if that's null or no longer there.
+ */
+data class SectionLayout(
+    val top: List<String> = emptyList(),
+    val dividers: List<Divider> = emptyList(),
+    val defaultDividerId: String? = null,
+)
+
+/** Persists the main list's sections. */
 class DividerStore(context: Context) {
     private val prefs = context.getSharedPreferences("dividers", Context.MODE_PRIVATE)
 
-    private val _dividers = MutableStateFlow(read())
-    val dividers: StateFlow<List<Divider>> = _dividers.asStateFlow()
+    private val _layout = MutableStateFlow(read())
+    val layout: StateFlow<SectionLayout> = _layout.asStateFlow()
 
-    fun save(dividers: List<Divider>) {
-        prefs.edit { putString(KEY, write(dividers)) }
-        _dividers.value = dividers
+    fun save(layout: SectionLayout) {
+        // A default section whose divider is gone falls back to the first section.
+        val saved = layout.copy(
+            defaultDividerId = layout.defaultDividerId?.takeIf { id -> layout.dividers.any { it.id == id } },
+        )
+        prefs.edit {
+            putString(KEY, write(saved.dividers))
+            putString(KEY_TOP, JSONArray(saved.top).toString())
+            if (saved.defaultDividerId != null) putString(KEY_DEFAULT, saved.defaultDividerId) else remove(KEY_DEFAULT)
+        }
+        _layout.value = saved
     }
 
-    private fun read(): List<Divider> = runCatching {
+    // Launchers from before the first section was stored have no top or default: then every
+    // unclaimed app is in the first section, as it always was.
+    private fun read() = SectionLayout(
+        top = runCatching {
+            val array = JSONArray(prefs.getString(KEY_TOP, "[]"))
+            List(array.length()) { array.getString(it) }
+        }.getOrDefault(emptyList()),
+        dividers = readDividers(),
+        defaultDividerId = prefs.getString(KEY_DEFAULT, null),
+    )
+
+    private fun readDividers(): List<Divider> = runCatching {
         val array = JSONArray(prefs.getString(KEY, "[]"))
         List(array.length()) { i ->
             val obj = array.getJSONObject(i)
@@ -50,5 +80,7 @@ class DividerStore(context: Context) {
 
     private companion object {
         const val KEY = "dividers"
+        const val KEY_TOP = "top"
+        const val KEY_DEFAULT = "default_section"
     }
 }

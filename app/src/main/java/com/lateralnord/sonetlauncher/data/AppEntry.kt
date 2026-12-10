@@ -68,16 +68,20 @@ data class AppSections(
  * - Apps with a floating button ([ButtonApps]) aren't listed at all.
  * - Apps in a group aren't in the main list.
  * - Hidden apps ([hiddenKeys]) are in neither, only in [AppSections.hidden]. They keep their
- *   group and section, so unhiding puts them back.
- * - Groups whose apps are all uninstalled are hidden (kept, in case they come back).
- * - The main list is split at [dividers]; apps no divider claims form the first section.
- *   Sections with no apps are left out, so a divider never sits next to another or at the top.
+ *   section, so unhiding puts them back there.
+ * - Only installed, visible apps count towards a group: one with fewer than
+ *   [GroupStore.MIN_MEMBERS] of them isn't shown as a group, and its app is in the main list.
+ *   (Hidden and uninstalled apps also leave their group for good, see LauncherViewModel; this
+ *   covers what's left, such as apps that are disabled.)
+ * - The main list is split into sections as [layout] says; apps no section claims join its
+ *   default section. Sections with no apps are left out, so a divider never sits next to
+ *   another.
  * App order is preserved, so sort [apps] before calling; groups are ordered by [nameOrder].
  */
 fun partitionApps(
     installed: InstalledApps,
     groups: List<AppGroup>,
-    dividers: List<Divider>,
+    layout: SectionLayout,
     hiddenKeys: Set<String>,
     nameOrder: Comparator<String>,
 ): AppSections {
@@ -85,15 +89,21 @@ fun partitionApps(
     val (hidden, apps) = installed.apps
         .filter { it.packageName !in buttonPackages }
         .partition { it.key in hiddenKeys }
-    val groupOf = buildMap { groups.forEach { g -> g.members.forEach { put(it, g.id) } } }
+    val visibleKeys = apps.mapTo(HashSet()) { it.key }
+    val shownGroups = groups.filter { g -> g.members.count { it in visibleKeys } >= GroupStore.MIN_MEMBERS }
+    val groupOf = buildMap { shownGroups.forEach { g -> g.members.forEach { put(it, g.id) } } }
     val (grouped, ungrouped) = apps.partition { it.key in groupOf }
     val appsByGroup = grouped.groupBy { groupOf.getValue(it.key) }
-    val sections = groups
+    val sections = shownGroups
         .mapNotNull { g -> appsByGroup[g.id]?.let { GroupSection(g, it) } }
         .sortedWith(compareBy(nameOrder) { it.group.name })
     val main = ungrouped
+    val dividers = layout.dividers
     val dividerOf = buildMap { dividers.forEachIndexed { i, d -> d.members.forEach { put(it, i) } } }
-    val bySection = main.groupBy { dividerOf[it.key] }
+    val inTop = layout.top.toHashSet()
+    // null is the first section.
+    val defaultSection = dividers.indexOfFirst { it.id == layout.defaultDividerId }.takeIf { it >= 0 }
+    val bySection = main.groupBy { dividerOf[it.key] ?: if (it.key in inTop) null else defaultSection }
     val mainSections = (listOf(null) + dividers.indices).mapNotNull { i ->
         bySection[i]?.let { MainSection(i?.let { dividers[it].id }, it) }
     }

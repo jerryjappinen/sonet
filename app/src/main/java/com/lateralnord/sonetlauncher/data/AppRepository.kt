@@ -31,7 +31,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
 
-class AppRepository(private val context: Context) {
+/**
+ * The installed apps. [onUninstalled] is told of each package the user uninstalls (not of
+ * one that's only being updated), on the main thread.
+ */
+class AppRepository(
+    private val context: Context,
+    private val onUninstalled: (packageName: String) -> Unit = {},
+) {
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
     private val pm = context.packageManager
 
@@ -57,7 +64,11 @@ class AppRepository(private val context: Context) {
                 packages.forEach(::forgetIcons)
                 trySend(Unit)
             }
-            override fun onPackageRemoved(packageName: String, user: UserHandle) = changed(user, packageName)
+            // Called only for a real uninstall: an app being updated gets onPackageChanged.
+            override fun onPackageRemoved(packageName: String, user: UserHandle) {
+                if (user == Process.myUserHandle()) onUninstalled(packageName)
+                changed(user, packageName)
+            }
             override fun onPackageAdded(packageName: String, user: UserHandle) = changed(user, packageName)
             override fun onPackageChanged(packageName: String, user: UserHandle) = changed(user, packageName)
             override fun onPackagesAvailable(names: Array<out String>, user: UserHandle, replacing: Boolean) = changed(user, *names)
@@ -146,6 +157,20 @@ class AppRepository(private val context: Context) {
                 (isSystem && !isUpdated && info.componentName.packageName !in essentials),
             canUninstall = !isSystem || isUpdated,
         )
+    }
+
+    /** Whether [packageName] is installed for this user at all (it may still be disabled). */
+    fun isInstalled(packageName: String): Boolean =
+        runCatching { pm.getApplicationInfo(packageName, 0) }.isSuccess
+
+    /**
+     * The phone, messaging and contacts apps (Phone, Messages and Contacts on a Pixel), found
+     * by what they do rather than by name, so other phone makers' own apps count too.
+     */
+    fun communicationPackages(): Set<String> = buildSet {
+        resolvePackage(Intent(Intent.ACTION_DIAL))?.let(::add)
+        Telephony.Sms.getDefaultSmsPackage(context)?.let(::add)
+        resolvePackage(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CONTACTS))?.let(::add)
     }
 
     private fun resolvePackage(intent: Intent): String? =

@@ -38,6 +38,10 @@ data class WallpaperContrast(
  * Text and icons use the system's Material You accent palette, at its strongest tones for
  * contrast with the wallpaper: the deepest accent tone on light wallpapers, the palest one on
  * dark or coloured wallpapers. The round buttons and folders use the same.
+ *
+ * The overlay is tinted with the same palette rather than plain black or white, like the
+ * notification shade's (which, measured on a Pixel, is close to the deepest accent tone, but
+ * nearly opaque and blurred: without the blur it's lighter, so the wallpaper still shows).
  */
 private fun contrastFor(context: Context, darkText: Boolean): WallpaperContrast {
     fun color(res: Int) = Color(context.getColor(res))
@@ -47,7 +51,7 @@ private fun contrastFor(context: Context, darkText: Boolean): WallpaperContrast 
             darkText = true,
             text = text,
             secondaryText = text.copy(alpha = 0.75f),
-            scrim = Color.White.copy(alpha = 0.6f),
+            scrim = color(android.R.color.system_accent1_50).copy(alpha = 0.6f),
             container = color(android.R.color.system_accent1_100),
         )
     } else {
@@ -56,7 +60,7 @@ private fun contrastFor(context: Context, darkText: Boolean): WallpaperContrast 
             darkText = false,
             text = text,
             secondaryText = text.copy(alpha = 0.8f),
-            scrim = Color.Black.copy(alpha = 0.5f),
+            scrim = color(android.R.color.system_accent1_900).copy(alpha = 0.6f),
             container = color(android.R.color.system_accent1_700),
         )
     }
