@@ -26,9 +26,8 @@ data class WallpaperContrast(
     val darkText: Boolean,
     val text: Color,
     val secondaryText: Color,
+    /** Tint over the wallpaper, only with the "Strong overlay" preference on. */
     val scrim: Color,
-    /** The same tint, stronger: the "Strong overlay" preference. */
-    val strongScrim: Color,
     val textShadow: Shadow?,
 )
 
@@ -45,8 +44,7 @@ private fun contrastFor(context: Context, darkText: Boolean): WallpaperContrast 
             darkText = true,
             text = text,
             secondaryText = text.copy(alpha = 0.75f),
-            scrim = Color.White.copy(alpha = 0.35f),
-            strongScrim = Color.White.copy(alpha = 0.6f),
+            scrim = Color.White.copy(alpha = 0.6f),
             textShadow = null,
         )
     } else {
@@ -55,8 +53,7 @@ private fun contrastFor(context: Context, darkText: Boolean): WallpaperContrast 
             darkText = false,
             text = text,
             secondaryText = text.copy(alpha = 0.8f),
-            scrim = Color.Black.copy(alpha = 0.25f),
-            strongScrim = Color.Black.copy(alpha = 0.5f),
+            scrim = Color.Black.copy(alpha = 0.5f),
             textShadow = Shadow(Color.Black.copy(alpha = 0.45f), blurRadius = 8f),
         )
     }

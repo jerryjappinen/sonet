@@ -387,9 +387,9 @@ fun LauncherScreen(
     val sideInset = ((with(density) { screenWidth.toDp() } - MaxListWidth) / 2).coerceAtLeast(0.dp)
     val navBarPadding = WindowInsets.navigationBars.asPaddingValues()
 
-    // Light scrim over the wallpaper so the list stays readable on busy images; stronger if
-    // the user asked for it. Fades between the two when the setting changes.
-    val scrim by animateColorAsState(if (strongOverlay) contrast.strongScrim else contrast.scrim, label = "scrim")
+    // No tint over the wallpaper, unless the user asks for one ("Strong overlay") to keep the
+    // list readable on busy images. Fades in and out when the setting changes.
+    val scrim by animateColorAsState(if (strongOverlay) contrast.scrim else contrast.scrim.copy(alpha = 0f), label = "scrim")
     CompositionLocalProvider(
         LocalMenuFingerDown provides fingerDown,
         LocalAppListStyle provides appListStyle,
