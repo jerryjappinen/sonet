@@ -186,21 +186,14 @@ fun LauncherPreferencesDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.launcher_preferences)) },
         text = {
-            Column {
-                Text(
-                    text = stringResource(R.string.app_list_style),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(bottom = 4.dp),
-                )
-                Column(Modifier.selectableGroup()) {
-                    AppListStyle.entries.forEach { style ->
-                        RadioRow(
-                            label = stringResource(style.label),
-                            selected = style == appListStyle,
-                            onClick = { onAppListStyleChange(style) },
-                        )
-                    }
+            // App list style, the only preference so far.
+            Column(Modifier.selectableGroup()) {
+                AppListStyle.entries.forEach { style ->
+                    RadioRow(
+                        label = stringResource(style.label),
+                        selected = style == appListStyle,
+                        onClick = { onAppListStyleChange(style) },
+                    )
                 }
             }
         },

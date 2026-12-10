@@ -27,12 +27,16 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.Offset
@@ -75,9 +79,18 @@ private fun sideMargin(base: Dp, style: AppListStyle): Dp =
 private val MainListTitleSize = 24.sp
 private val PopupTitleSize = 20.sp
 
+/**
+ * Row title text. Without icons ("Left" and "Centered"), names are a little larger, since
+ * they carry the row on their own. Sizes are in sp, so the system font size still applies.
+ */
 @Composable
-private fun rowTitleStyle(size: TextUnit) =
-    MaterialTheme.typography.bodyLarge.copy(fontSize = size, lineHeight = size * 1.3f)
+private fun rowTitleStyle(size: TextUnit): TextStyle {
+    val scaled = if (LocalAppListStyle.current.showsIcons) size else size * NoIconTitleScale
+    return MaterialTheme.typography.bodyLarge.copy(fontSize = scaled, lineHeight = scaled * 1.3f)
+}
+
+/** How much larger row titles are in the list styles without icons. */
+private const val NoIconTitleScale = 1.15f
 
 /**
  * Text colors and size for a row: on the wallpaper (the main list) they come from
@@ -96,6 +109,10 @@ fun surfaceRowStyle() = RowStyle(
     titleSize = PopupTitleSize,
 )
 
+private const val PressedScale = 0.95f
+private const val PressedAlpha = 0.7f
+private const val HighlightAlpha = 0.14f
+
 /**
  * One line in a list: [leading] icon, [title]. [gestures] goes *after* the
  * click handler so a long press can stop the tap from firing. [menu] is the long-press menu.
@@ -113,12 +130,15 @@ fun ListRow(
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
     dimmed: Boolean = false,
+    pressed: Boolean = false,
     horizontalPadding: Dp = RowHorizontalPadding,
 ) {
-    val highlight = when {
-        highlighted -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
-        else -> Color.Transparent
-    }
+    // Held (long-pressed, not yet dragged): shrinks and fades a little rather than lighting up.
+    val pressScale by animateFloatAsState(if (pressed) PressedScale else 1f, tween(120), label = "pressScale")
+    val pressAlpha by animateFloatAsState(if (pressed) PressedAlpha else 1f, tween(120), label = "pressAlpha")
+    // Drop-target highlight: a faint wash of the row's own text colour, so it suits both dark
+    // and light text and both the wallpaper and popups.
+    val highlight = if (highlighted) style.text.copy(alpha = HighlightAlpha) else Color.Transparent
     val listStyle = LocalAppListStyle.current
     val centered = listStyle == AppListStyle.Centered
     Box(modifier.padding(horizontal = 8.dp)) {
@@ -127,10 +147,16 @@ fun ListRow(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .background(highlight)
-                .clickable(onClick = onClick)
+                // No ripple: it would stay lit for as long as a row is held. Holding shows the
+                // shrink-and-fade instead, and a tap launches straight away.
+                .clickable(interactionSource = null, indication = null, onClick = onClick)
                 .then(gestures)
                 .padding(horizontal = sideMargin(horizontalPadding, listStyle) - 8.dp, vertical = 10.dp)
-                .alpha(if (dimmed) 0.35f else 1f),
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                    alpha = if (dimmed) 0.35f else pressAlpha
+                },
             horizontalArrangement = if (centered) Arrangement.Center else Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically,
         ) {

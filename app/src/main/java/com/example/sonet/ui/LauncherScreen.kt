@@ -427,8 +427,9 @@ fun LauncherScreen(
                                 AppInfoAndUninstall(app) { openMenu = null }
                             },
                             leading = { AppIcon(app) },
-                            // Highlighted while held (before moving) and when another app hovers over it.
-                            highlighted = drag.hovered == DropTarget.App(app.key) || (isDragged && !drag.moved),
+                            // Highlighted when another app hovers over it; held, it shrinks and fades a little.
+                            highlighted = drag.hovered == DropTarget.App(app.key),
+                            pressed = isDragged && !drag.moved,
                             dimmed = isDragged && drag.moved,
                             modifier = Modifier
                                 .animateItem()
@@ -491,6 +492,7 @@ fun LauncherScreen(
                         },
                         leading = { FolderIcon(section.apps) },
                         highlighted = drag.hovered == DropTarget.Group(group.id),
+                        pressed = fingerDown && openMenu == menuKey,
                         modifier = Modifier.animateItem().dropTarget(drag, DropTarget.Group(group.id)).occupies(occupied, menuKey),
                     )
                 }
@@ -692,8 +694,8 @@ private fun FolderPopupHost(
                     AppInfoAndUninstall(app) { openMenu = null }
                 },
                 leading = { AppIcon(app) },
-                // Like the main list: highlighted while held, faded once it's being dragged.
-                highlighted = heldApp?.key == app.key && !movedInside,
+                // Like the main list: shrinks and fades a little while held, fades more once dragged.
+                pressed = heldApp?.key == app.key && !movedInside,
                 dimmed = heldApp?.key == app.key && movedInside,
                 horizontalPadding = 16.dp,
             )
