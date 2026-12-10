@@ -973,7 +973,7 @@ private fun AppInfoAndUninstall(app: AppEntry, closeMenu: () -> Unit) {
 
 /**
  * A floating button over the wallpaper, shaped like system apps' floating buttons: the icon in
- * the list's text colour, on the matching container colour (the same as folder tiles).
+ * the list's text colour, on the matching container colour.
  */
 @Composable
 private fun RoundButton(icon: Painter, description: String, style: RowStyle, onClick: () -> Unit) {

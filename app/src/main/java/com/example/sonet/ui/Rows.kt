@@ -111,7 +111,7 @@ fun WallpaperContrast.rowStyle() = RowStyle(text, secondaryText, container, Main
 fun surfaceRowStyle(): RowStyle {
     val context = LocalContext.current
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val text = Color(context.getColor(if (dark) android.R.color.system_accent1_100 else android.R.color.system_accent1_800))
+    val text = Color(context.getColor(if (dark) android.R.color.system_accent1_50 else android.R.color.system_accent1_900))
     return RowStyle(
         text = text,
         secondaryText = text.copy(alpha = if (dark) 0.8f else 0.75f),
@@ -172,7 +172,7 @@ fun ListRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (listStyle.showsIcons) {
-                CompositionLocalProvider(LocalIconTint provides style.text, LocalIconContainer provides style.container) { leading() }
+                CompositionLocalProvider(LocalIconTint provides style.text) { leading() }
                 Spacer(Modifier.width(16.dp))
             }
             Text(
@@ -332,7 +332,7 @@ fun DragGhost(app: AppEntry, pointer: () -> Offset, style: RowStyle, iconSize: D
         }
     ) {
         if (LocalAppListStyle.current.showsIcons) {
-            CompositionLocalProvider(LocalIconTint provides style.text, LocalIconContainer provides style.container) { AppIcon(app, iconSize) }
+            CompositionLocalProvider(LocalIconTint provides style.text) { AppIcon(app, iconSize) }
         } else {
             Text(
                 text = app.label,
@@ -353,22 +353,16 @@ val LocalSectionLineColor = compositionLocalOf { Color.Unspecified }
 /** Color for monochrome app icons; rows set it to their text color. */
 val LocalIconTint = compositionLocalOf { Color.Unspecified }
 
-/** Background for folder tiles; rows set it to match the round buttons. */
-val LocalIconContainer = compositionLocalOf { Color.Unspecified }
-
-/** A folder-style tile showing up to four of the folder's icons in a 2×2 grid. */
+/**
+ * A folder's icon: up to four of its apps' icons in a 2×2 grid, with no background, in the
+ * same colour as the app icons around it.
+ */
 @Composable
 fun FolderIcon(apps: List<AppEntry>) {
     val mini = (IconSize - 8.dp) / 2
-    // Same colour as the app icons around it (the row's text colour), on the same background
-    // as the round buttons, so the tile reads on any wallpaper.
-    val tint = LocalIconTint.current.takeOrElse { MaterialTheme.colorScheme.onSurface }
-    val container = LocalIconContainer.current.takeOrElse { MaterialTheme.colorScheme.primaryContainer }
     Box(
         Modifier
             .size(IconSize)
-            .clip(RoundedCornerShape(10.dp))
-            .background(container)
             .padding(3.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

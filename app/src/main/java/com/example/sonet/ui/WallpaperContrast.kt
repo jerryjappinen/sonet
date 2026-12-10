@@ -28,21 +28,21 @@ data class WallpaperContrast(
     /** Tint over the wallpaper, only with the "Wallpaper overlay" preference on. */
     val scrim: Color,
     /**
-     * Background of the round buttons and folder tiles: a container in the same accent hue,
+     * Background of the round buttons: a container in the same accent hue,
      * like system apps' floating buttons, with [text] on it.
      */
     val container: Color,
 )
 
 /**
- * Text and icons use the system's Material You accent palette, the same tones the lock-screen
- * clock uses, so the list matches the round buttons and folders: a deep accent tone on light
- * wallpapers, a pale one on dark wallpapers.
+ * Text and icons use the system's Material You accent palette, at its strongest tones for
+ * contrast with the wallpaper: the deepest accent tone on light wallpapers, the palest one on
+ * dark or coloured wallpapers. The round buttons and folders use the same.
  */
 private fun contrastFor(context: Context, darkText: Boolean): WallpaperContrast {
     fun color(res: Int) = Color(context.getColor(res))
     return if (darkText) {
-        val text = color(android.R.color.system_accent1_800)
+        val text = color(android.R.color.system_accent1_900)
         WallpaperContrast(
             darkText = true,
             text = text,
@@ -51,7 +51,7 @@ private fun contrastFor(context: Context, darkText: Boolean): WallpaperContrast 
             container = color(android.R.color.system_accent1_100),
         )
     } else {
-        val text = color(android.R.color.system_accent1_100)
+        val text = color(android.R.color.system_accent1_50)
         WallpaperContrast(
             darkText = false,
             text = text,
