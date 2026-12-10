@@ -689,7 +689,6 @@ private fun FolderPopupHost(
                     if (isHidden) {
                         MenuItem(R.string.unhide_app) { openMenu = null; actions.setHidden(app, false) }
                     } else {
-                        MenuItem(R.string.remove_from_group) { openMenu = null; actions.removeFromGroup(app) }
                         MenuItem(R.string.hide_app) { openMenu = null; actions.setHidden(app, true) }
                     }
                     AppInfoAndUninstall(app) { openMenu = null }

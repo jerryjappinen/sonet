@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.Alignment
@@ -45,6 +46,8 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -107,15 +110,13 @@ fun FolderPopup(
                 }
                 .onGloballyPositioned { panel = it.boundsInRoot(); onBounds(panel) },
         ) {
-            Column(Modifier.padding(vertical = 20.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
-                )
-                Spacer(Modifier.size(8.dp))
-                LazyColumn(Modifier.heightIn(max = 480.dp)) {
+            // Just the apps, no visible title (it's kept for screen readers). The padding is part
+            // of the list, so scrolled rows run all the way to the panel's rounded edges.
+            Column(Modifier.semantics { paneTitle = title }) {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 560.dp),
+                    contentPadding = PaddingValues(vertical = 16.dp),
+                ) {
                     items(apps, key = { it.key }) { row(it) }
                 }
             }
