@@ -1,6 +1,7 @@
 package com.example.sonet.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +42,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
+import kotlin.math.abs
+import androidx.compose.ui.zIndex
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.shadow
@@ -62,7 +72,12 @@ import com.example.sonet.data.AppEntry
 import com.example.sonet.data.AppListStyle
 import com.example.sonet.data.AppSections
 import com.example.sonet.data.MainSection
+import com.example.sonet.data.PlacedWidget
+import com.example.sonet.data.WidgetSlot
 import com.example.sonet.data.withNewFirstSection
+import com.example.sonet.system.WidgetHost
+import android.appwidget.AppWidgetProviderInfo
+import androidx.compose.foundation.lazy.LazyListScope
 import com.example.sonet.data.withNewSection
 import java.util.UUID
 import com.example.sonet.data.withAppIn
@@ -91,6 +106,8 @@ private val FoldersGap = 24.dp
 // Long-press menu text: the size of list titles in the system Settings app. In sp, so it
 // follows the system font size.
 private val MenuItemTextStyle = TextStyle(fontSize = 20.sp, lineHeight = 26.sp)
+// Space between groups of items in a long-press menu.
+private val MenuGroupGap = 16.dp
 // How far above the first app, or below the last one when there are no folders, a drop still
 // starts a new section.
 private val EndDropZone = 80.dp
@@ -100,6 +117,7 @@ private val EndDropZone = 80.dp
 private val ListTopGap = 48.dp
 // On wide screens (tablets, landscape, foldables) the list stays this wide, centered.
 private val MaxListWidth = 600.dp
+private val DropLineHeight = 2.dp
 
 /** Everything the home screen can change. Implemented by the ViewModel. */
 /** [openFolder] value for the list of hidden apps; group ids are UUIDs, so it can't clash. */
@@ -116,6 +134,9 @@ interface LauncherActions {
     /** Saves the main list's sections as given, e.g. after dragging an app or a divider. */
     fun saveSections(main: List<MainSection>)
     fun setAppListStyle(style: AppListStyle)
+    /** Saves the widgets as given, e.g. after one moved. */
+    fun saveWidgets(widgets: List<PlacedWidget>)
+    fun removeWidget(id: Int)
 }
 
 private sealed interface NameDialog {
@@ -128,6 +149,10 @@ fun LauncherScreen(
     sections: AppSections,
     // Chosen in Launcher preferences: whether rows show icons and how they're aligned.
     appListStyle: AppListStyle,
+    widgets: List<PlacedWidget>,
+    widgetHost: WidgetHost,
+    // Binds and places a widget picked in the widget picker; the activity runs that flow.
+    onAddWidget: (AppWidgetProviderInfo, slot: String) -> Unit,
     homePressed: Flow<Unit>,
     actions: LauncherActions,
 ) {
@@ -150,6 +175,23 @@ fun LauncherScreen(
     // Where the long-press menu for empty space is open, if it is.
     var emptySpaceMenuAt by remember { mutableStateOf<Offset?>(null) }
     var showPreferences by rememberSaveable { mutableStateOf(false) }
+    // Open while picking a widget: where the widget will go (a WidgetSlot).
+    var widgetPickerSlot by rememberSaveable { mutableStateOf<String?>(null) }
+    // The widget showing its resize frame, if any, and where that frame is on screen.
+    var resizingWidget by remember { mutableStateOf<Int?>(null) }
+    // Where each widget is on screen, for telling touches on its resize frame from touches elsewhere.
+    val widgetFrames = remember { HashMap<Int, Rect>() }
+    // Dragging a widget to another place: which one, where the finger is, and where it would land.
+    var widgetDragId by remember { mutableStateOf<Int?>(null) }
+    var widgetDragMoved by remember { mutableStateOf(false) }
+    var widgetDragStartY by remember { mutableFloatStateOf(0f) }
+    var widgetPointerY by remember { mutableFloatStateOf(0f) }
+    // Where on the widget the finger is (from its top), and where the widget's place is now.
+    var widgetGrabOffset by remember { mutableFloatStateOf(0f) }
+    var draggedWidgetTop by remember { mutableFloatStateOf(0f) }
+    var widgetDrop by remember { mutableStateOf<Pair<WidgetDrop, Float>?>(null) }
+    // Positions of the list items that widget drops are measured against.
+    val itemBounds = remember { HashMap<String, Rect>() }
     val occupied = remember { OccupiedAreas() }
     // The finger that opened a long-press menu is still down (see LocalMenuFingerDown).
     var fingerDown by remember { mutableStateOf(false) }
@@ -172,6 +214,18 @@ fun LauncherScreen(
         }
     }
     val currentMain by rememberUpdatedState(mainSections)
+    // Where widgets can sit in the list as shown, and the widgets whose app is still there.
+    val widgetSlots = widgetSlots(mainSections)
+    val shownWidgets = widgets.mapNotNull { w -> widgetHost.info(w.id)?.let { w to it } }
+    // A widget just added goes at the very top: scroll there so it's in view. (Otherwise the
+    // list keeps the rows that were showing in place, and the new widget lands above them.)
+    var knownWidgets by remember { mutableStateOf(widgets.mapTo(HashSet()) { it.id }) }
+    LaunchedEffect(widgets) {
+        // Added above a divider, it lands where the divider was, already in view.
+        val added = widgets.any { it.id !in knownWidgets && it.slot == WidgetSlot.TOP }
+        knownWidgets = widgets.mapTo(HashSet()) { it.id }
+        if (added) listState.animateScrollToItem(0)
+    }
 
     val swipeDown = remember(listState) {
         SwipeDownToOpenShade(
@@ -187,6 +241,11 @@ fun LauncherScreen(
         openMenu = null
         nameDialog = null
         showPreferences = false
+        widgetPickerSlot = null
+        resizingWidget = null
+        widgetDragId = null
+        widgetDragMoved = false
+        widgetDrop = null
         drag.cancel()
         emptySpaceMenuAt = null
         scope.launch { listState.animateScrollToItem(0) }
@@ -278,12 +337,22 @@ fun LauncherScreen(
         if (drag.moved) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
     }
 
+    fun updateWidgetDrop() {
+        val id = widgetDragId ?: return
+        widgetDrop = nearestWidgetDrop(widgets, id, widgetSlots, itemBounds, widgetPointerY)
+    }
+    val currentUpdateWidgetDrop by rememberUpdatedState(::updateWidgetDrop)
+    // A tick each time a dragged widget's landing place changes.
+    LaunchedEffect(widgetDrop?.first) {
+        if (widgetDragMoved && widgetDrop != null) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+    }
+
     // While dragging near the top or bottom edge, scroll the list so far-away targets are reachable.
-    LaunchedEffect(drag.moved) {
-        if (!drag.moved) return@LaunchedEffect
+    LaunchedEffect(drag.moved, widgetDragMoved) {
+        if (!drag.moved && !widgetDragMoved) return@LaunchedEffect
         val edge = with(density) { AutoScrollEdge.toPx() }
-        while (isActive && drag.moved) {
-            val y = drag.pointer.y
+        while (isActive && (drag.moved || widgetDragMoved)) {
+            val y = if (widgetDragMoved) widgetPointerY else drag.pointer.y
             val speed = when {
                 y < edge -> -(edge - y) / edge
                 y > screenHeight - edge -> (y - (screenHeight - edge)) / edge
@@ -291,8 +360,12 @@ fun LauncherScreen(
             }
             if (speed != 0f) {
                 listState.scrollBy(speed * 24f)
-                drag.updateHover()
-                updateDividerPreview()
+                if (widgetDragMoved) {
+                    currentUpdateWidgetDrop()
+                } else {
+                    drag.updateHover()
+                    updateDividerPreview()
+                }
             }
             withFrameNanos { }
         }
@@ -311,6 +384,16 @@ fun LauncherScreen(
             Modifier
                 .fillMaxSize()
                 .onSizeChanged { screenHeight = it.height; screenWidth = it.width }
+                // While a widget shows its resize frame, touching anywhere else puts the frame
+                // away. The touch itself still does what it would (scroll, open an app...).
+                .pointerInput(resizingWidget) {
+                    if (resizingWidget == null) return@pointerInput
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        val frame = widgetFrames[resizingWidget] ?: Rect.Zero
+                        if (!frame.inflate(with(density) { 32.dp.toPx() }).contains(down.position)) resizingWidget = null
+                    }
+                }
                 .background(contrast.scrim)
         ) {
             LazyColumn(
@@ -338,16 +421,98 @@ fun LauncherScreen(
                     bottom = navBarPadding.calculateBottomPadding() + FabAreaHeight,
                 ),
             ) {
+                /** The widgets in [slot], each with a long-press menu to move or remove it. */
+                fun LazyListScope.widgetItems(slot: String) {
+                    val inSlot = shownWidgets.filter { (w, _) -> effectiveSlot(w, widgetSlots) == slot }
+                    items(inSlot, key = { (w, _) -> "widget:${w.id}" }) { (widget, info) ->
+                        val menuKey = "widget:${widget.id}"
+                        WidgetRow(
+                            widget = widget,
+                            info = info,
+                            host = widgetHost,
+                            onLongPress = { _, y ->
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                fingerDown = true
+                                openMenu = menuKey
+                                // Held: the menu opens. Moved: the widget follows the finger instead.
+                                widgetDragId = widget.id
+                                widgetDragMoved = false
+                                widgetDragStartY = y
+                                widgetPointerY = y
+                                val top = itemBounds[WidgetBoundsKeys.widget(widget.id)]?.top ?: y
+                                draggedWidgetTop = top
+                                widgetGrabOffset = y - top
+                            },
+                            onLongPressMove = { _, y ->
+                                widgetPointerY = y
+                                if (!widgetDragMoved && abs(y - widgetDragStartY) > with(density) { 16.dp.toPx() }) {
+                                    widgetDragMoved = true
+                                    if (openMenu == menuKey) openMenu = null
+                                    if (resizingWidget == widget.id) resizingWidget = null
+                                }
+                                if (widgetDragMoved) updateWidgetDrop()
+                            },
+                            onLongPressEnd = { cancelled ->
+                                fingerDown = false
+                                val drop = widgetDrop?.first
+                                if (widgetDragMoved && !cancelled && drop != null) {
+                                    actions.saveWidgets(applyWidgetDrop(widgets, widget.id, drop, widgetSlots))
+                                }
+                                widgetDragId = null
+                                widgetDragMoved = false
+                                widgetDrop = null
+                            },
+                            pressed = widgetDragId == widget.id,
+                            dragOffset = {
+                                if (widgetDragId == widget.id && widgetDragMoved) {
+                                    widgetPointerY - widgetGrabOffset - draggedWidgetTop
+                                } else 0f
+                            },
+                            menuOpen = openMenu == menuKey,
+                            onDismissMenu = { openMenu = null },
+                            menu = {
+                                MenuItem(R.string.resize, enabled = canResizeVertically(info) || canResizeHorizontally(info)) {
+                                    openMenu = null; resizingWidget = widget.id
+                                }
+                                MenuItem(R.string.remove_widget) {
+                                    openMenu = null
+                                    if (resizingWidget == widget.id) resizingWidget = null
+                                    actions.removeWidget(widget.id)
+                                }
+                            },
+                            resizing = resizingWidget == widget.id,
+                            frameColor = wallpaperStyle.text,
+                            onResize = { w, h ->
+                                actions.saveWidgets(widgets.map { if (it.id == widget.id) it.copy(width = w, height = h) else it })
+                            },
+                            onFrameBounds = { widgetFrames[widget.id] = it },
+                            modifier = Modifier
+                                .animateItem()
+                                // Drawn above the rest of the list while dragged.
+                                .zIndex(if (widgetDragId == widget.id) 1f else 0f)
+                                .tracked(itemBounds, WidgetBoundsKeys.widget(widget.id)) {
+                                    if (widgetDragId == widget.id) draggedWidgetTop = it.top
+                                }
+                                .occupies(occupied, menuKey),
+                        )
+                    }
+                }
+                val topWidgets = shownWidgets.any { (w, _) -> effectiveSlot(w, widgetSlots) == WidgetSlot.TOP }
+                val bottomWidgets = shownWidgets.any { (w, _) -> effectiveSlot(w, widgetSlots) == WidgetSlot.BOTTOM }
+
+                widgetItems(WidgetSlot.TOP)
+
                 // The empty space above the first app is where a new first section starts.
                 if (mainSections.isNotEmpty()) {
                     item(key = "start-gap") {
                         StartGapRow(
                             active = drag.hovered == DropTarget.NewFirstSection,
                             lineOffset = FoldersGap / 2,
-                            modifier = Modifier.animateItem().dropTarget(
+                            modifier = Modifier.animateItem().tracked(itemBounds, WidgetBoundsKeys.START_GAP).dropTarget(
                                 drag,
                                 DropTarget.NewFirstSection,
-                                extendAbovePx = with(density) { EndDropZone.toPx() },
+                                // Below a widget, only the gap between it and the first app.
+                                extendAbovePx = with(density) { (if (topWidgets) WidgetVerticalPadding else EndDropZone).toPx() },
                             ),
                         )
                     }
@@ -357,6 +522,7 @@ fun LauncherScreen(
                     val sectionTarget = DropTarget.Section(section.dividerId)
                     if (sectionIndex > 0 && section.dividerId != null) {
                         val dividerId: String = section.dividerId
+                        widgetItems(WidgetSlot.beforeDivider(dividerId))
                         item(key = "divider:$dividerId") {
                             val isDragged = drag.draggingDivider == dividerId
                             val pinnable = LocalPinnableContainer.current
@@ -400,10 +566,15 @@ fun LauncherScreen(
                                 modifier = Modifier
                                     .animateItem()
                                     .dropTarget(drag, DropTarget.NewSection(dividerId))
+                                    .tracked(itemBounds, WidgetBoundsKeys.divider(dividerId))
                                     .occupies(occupied, menuKey),
                                 menuOpen = openMenu == menuKey,
                                 onDismissMenu = { openMenu = null },
                                 menu = {
+                                    // The widget goes right here, between the two sections.
+                                    MenuItem(R.string.add_widget) {
+                                        openMenu = null; widgetPickerSlot = WidgetSlot.beforeDivider(dividerId)
+                                    }
                                     MenuItem(R.string.remove_divider) { openMenu = null; actions.removeDivider(dividerId) }
                                 },
                             )
@@ -486,7 +657,7 @@ fun LauncherScreen(
                             modifier = Modifier.animateItem().dropTarget(
                                 drag,
                                 DropTarget.NewSection(null),
-                                extendBelowPx = with(density) { EndDropZone.toPx() },
+                                extendBelowPx = with(density) { (if (bottomWidgets) WidgetVerticalPadding else EndDropZone).toPx() },
                             ),
                         )
                     }
@@ -524,6 +695,12 @@ fun LauncherScreen(
                     )
                 }
 
+                widgetItems(WidgetSlot.BOTTOM)
+                // Marks the end of the list, where a widget dropped at the bottom goes.
+                item(key = WidgetBoundsKeys.LIST_END) {
+                    Box(Modifier.fillMaxWidth().height(0.dp).tracked(itemBounds, WidgetBoundsKeys.LIST_END))
+                }
+
             }
 
             Column(
@@ -550,6 +727,9 @@ fun LauncherScreen(
                         MenuItem(R.string.launcher_preferences) { emptySpaceMenuAt = null; showPreferences = true }
                         MenuItem(R.string.change_wallpaper) { emptySpaceMenuAt = null; openWallpaperSettings(context) }
                         MenuItem(R.string.change_font_size) { emptySpaceMenuAt = null; openFontSizeSettings(context) }
+                        // Settings above, things on the home screen below.
+                        Spacer(Modifier.height(MenuGroupGap))
+                        MenuItem(R.string.add_widget) { emptySpaceMenuAt = null; widgetPickerSlot = WidgetSlot.TOP }
                         MenuItem(R.string.hidden_apps, enabled = sections.hidden.isNotEmpty()) {
                             emptySpaceMenuAt = null; openFolder = HIDDEN_APPS
                         }
@@ -568,12 +748,33 @@ fun LauncherScreen(
                 onDropOut = ::onDropFromFolder,
             )
 
+            // Where a dragged widget would land: a line in the gap.
+            val dropLineY = widgetDrop?.second
+            if (widgetDragMoved && dropLineY != null) {
+                Box(
+                    Modifier
+                        .offset { IntOffset(0, (dropLineY - DropLineHeight.toPx() / 2).roundToInt()) }
+                        .padding(horizontal = sideInset + RowHorizontalPadding)
+                        .fillMaxWidth()
+                        .height(DropLineHeight)
+                        .background(wallpaperStyle.text, RoundedCornerShape(DropLineHeight / 2))
+                )
+            }
+
             // The app (icon or name) following the finger while dragging.
             val dragged = drag.dragging
             if (dragged != null && drag.moved) {
                 DragGhost(dragged, pointer = { drag.pointer }, style = wallpaperStyle, iconSize = DragIconSize)
             }
         }
+    }
+
+    widgetPickerSlot?.let { slot ->
+        WidgetPickerDialog(
+            host = widgetHost,
+            onPick = { widgetPickerSlot = null; onAddWidget(it, slot) },
+            onDismiss = { widgetPickerSlot = null },
+        )
     }
 
     if (showPreferences) {
