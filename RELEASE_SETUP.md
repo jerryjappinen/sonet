@@ -19,27 +19,7 @@ Once a part is done, each release is a few steps: see [RELEASING.md](RELEASING.m
 
 ## Part 1: GitHub releases
 
-### 1. Make the repository public
-
-GitHub releases are meant for anyone to download, and several protections below only work on
-public repositories on a free plan: CodeQL results, and the rulesets. (In a private
-repository, CodeQL's results upload is refused and the rulesets aren't enforced.)
-
-Before you do, know what becomes public:
-
-- **All of the code and its full history.** It was checked on 10 December 2026: no keys,
-  passwords or tokens were ever committed, and `.gitignore` now keeps key files out.
-- **The name and email address on every commit.** To keep your email private in future
-  commits, turn on *Keep my email addresses private* in your GitHub account's email settings
-  and use the `@users.noreply.github.com` address it gives you as `git config user.email`.
-  Past commits keep the address they have.
-- **Android Studio settings in `.idea/`**, including one that names your emulator's path on
-  your Mac. Nothing sensitive.
-
-Then: **Settings → General → Danger Zone → Change repository visibility → Change to public**.
-Re-run any checks that failed while the repository was private.
-
-### 2. Create the release key
+### 1. Create the release key
 
 The key signs every release, and every update must be signed with the same key: Android won't
 install an update signed with a different one. So **back it up somewhere safe** (a password
@@ -55,7 +35,7 @@ keytool -genkeypair -v -keystore sonet-release.jks -storetype PKCS12 \
 Keep the file outside the repository. `.gitignore` also ignores `*.jks` files, in case one
 ends up in it.
 
-### 3. Make a "release" environment with the signing secrets
+### 2. Make a "release" environment with the signing secrets
 
 In the repository's **Settings → Environments**, create an environment named `release`:
 
@@ -73,9 +53,10 @@ Add these **environment secrets**:
 | `SONET_KEY_ALIAS` | `sonet` (the `-alias` above) |
 | `SONET_KEY_PASSWORD` | The key password (the same as the keystore password for PKCS12) |
 
-### 4. Protect `main`, releases and pull requests
+### 3. Protect `main`, releases and pull requests
 
-These are repository settings on GitHub. Open a pull request first and let its checks run once:
+These are repository settings on GitHub. On a free plan, CodeQL results and rulesets only work
+in a public repository, so keep it public. Open a pull request first and let its checks run once:
 GitHub only offers checks it has seen in the last week when you pick required checks.
 
 #### Ruleset for `main`
@@ -129,7 +110,7 @@ GitHub only offers checks it has seen in the last week when you pick required ch
 - A pull request's merge box lists the four required checks and waits for them.
 - **Settings → Rules → Rulesets → Rule insights** shows what each ruleset allowed or blocked.
 
-### 5. Turn on the AI security review (optional)
+### 4. Turn on the AI security review (optional)
 
 `security-review.yml` asks Claude to review each pull request for security problems and
 comment on what it finds. It's skipped until you add an `ANTHROPIC_API_KEY` **repository
@@ -154,16 +135,16 @@ described in [RELEASING.md](RELEASING.md). The Google Play upload stays off unti
 Do this whenever you're ready to publish on Google Play. Releases made before then keep
 working: their version codes are lower, so later releases still count as updates.
 
-### 6. Create the app, with your release key
+### 5. Create the app, with your release key
 
 1. In the [Play Console](https://play.google.com/console), create the app.
 2. Under **Test and release → App integrity**, choose to use your own key, and upload the
-   release key from step 2 (`sonet-release.jks`) as the **app signing key**. Google Play then
+   release key from step 1 (`sonet-release.jks`) as the **app signing key**. Google Play then
    signs installs with the same key as the GitHub APKs, so people can switch between the two
    without uninstalling. (If Google generates a key instead, installs from GitHub and from
    Google Play can't update each other.)
 
-### 7. Upload the first bundle by hand
+### 6. Upload the first bundle by hand
 
 Google Play's API can't upload an app's very first bundle, so this one goes in by hand:
 
@@ -173,7 +154,7 @@ Google Play's API can't upload an app's very first bundle, so this one goes in b
 2. In the Play Console, create a release on the **Internal testing** track and upload the
    `.aab` file.
 
-### 8. Create a service account for uploads
+### 7. Create a service account for uploads
 
 Follow Google's guide, [Getting started with the Google Play Developer
 API](https://developers.google.com/android-publisher/getting_started):
@@ -184,7 +165,7 @@ API](https://developers.google.com/android-publisher/getting_started):
   with permission to release to testing tracks (and to production, if you want releases to
   go there).
 
-### 9. Turn on uploads from GitHub
+### 8. Turn on uploads from GitHub
 
 1. Add the JSON key's contents as the `release` **environment secret**
    `PLAY_SERVICE_ACCOUNT_JSON`, then delete the downloaded file.
@@ -208,7 +189,7 @@ From the next release on, the bundle is also uploaded to Google Play, on the tra
 | **Build, test and lint** | Checks the Gradle wrapper hasn't been tampered with, builds the debug and (unsigned) release app, and runs the unit tests and lint. Lint errors fail the check. |
 | **Flag security-sensitive changes** | Adds warnings, and a list in the job summary, for changes to permissions, exported components, dependencies, the build, CI, and new code that uses the network, reflection, logging and the like. It never fails the check, and reads its rules from the base branch. |
 | **CodeQL** | GitHub's static analysis of the Kotlin code and of the workflows, with the extended security queries. Also runs weekly on `main`. |
-| **Security review** | Claude's review (optional, see step 5). |
+| **Security review** | Claude's review (optional, see step 4). |
 
 Dependabot opens weekly pull requests for new versions of dependencies and actions. Actions are
 pinned to exact commits, so a changed tag can't change what runs; Dependabot keeps the pins up
