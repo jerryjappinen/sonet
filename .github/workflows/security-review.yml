@@ -1,7 +1,7 @@
 # An AI security review of each pull request by Claude, which comments on the pull request
 # with anything it finds. Optional: it only runs once the ANTHROPIC_API_KEY secret is set
 # (and it's billed to that key). Pull requests from forks never get the key, so they're
-# reviewed only once a maintainer has checked them out; see RELEASING.md.
+# reviewed only once a maintainer has checked them out; see RELEASE_SETUP.md.
 name: Security review
 
 on:

@@ -1,5 +1,6 @@
-# Changes need the owner's review (with "Require review from Code Owners" on for main; see
-# RELEASING.md). Listed separately so that stays true if more owners are added for app code.
+# Who reviews what. With a single maintainer, a Code Owner review isn't required (GitHub
+# doesn't allow approving your own pull request); see RELEASE_SETUP.md. Listed separately so
+# these stay with the owner if more owners are added for app code.
 *                                   @jerryjappinen
 /.github/                           @jerryjappinen
 /app/src/main/AndroidManifest.xml   @jerryjappinen
