@@ -1,0 +1,472 @@
+package com.example.sonet.ui
+
+import android.appwidget.AppWidgetProviderInfo
+import android.os.Bundle
+import android.os.Process
+import android.util.SizeF
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Surface
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.example.sonet.data.AppListStyle
+import androidx.compose.ui.unit.coerceAtMost
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.ui.unit.coerceIn
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import kotlin.math.abs
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.graphics.drawable.toBitmap
+import com.example.sonet.R
+import com.example.sonet.data.MainSection
+import com.example.sonet.data.PlacedWidget
+import com.example.sonet.data.WidgetSlot
+import com.example.sonet.system.WidgetHost
+import com.example.sonet.system.WidgetView
+
+// Widgets are a little wider than the app names, and set apart from the rows around them.
+private val WidgetHorizontalPadding = 20.dp
+val WidgetVerticalPadding = 16.dp
+// Height of one row of a widget's size in home screen cells, as the stock launcher roughly uses.
+private val CellHeight = 80.dp
+private val MinWidgetHeight = 56.dp
+private const val PressedScale = 0.97f
+
+/**
+ * The places widgets can sit, top to bottom, for the list as shown: above the first app,
+ * above each divider, and at the end.
+ */
+fun widgetSlots(main: List<MainSection>): List<String> =
+    listOf(WidgetSlot.TOP) +
+        main.drop(1).mapNotNull { it.dividerId?.let(WidgetSlot::beforeDivider) } +
+        WidgetSlot.BOTTOM
+
+/** Where [widget] is shown: its slot, or the end of the list if that slot is gone (e.g. its divider was removed). */
+fun effectiveSlot(widget: PlacedWidget, slots: List<String>): String =
+    if (widget.slot in slots) widget.slot else WidgetSlot.BOTTOM
+
+/** The widgets shown in [slot], in order. */
+fun List<PlacedWidget>.inSlot(slot: String, slots: List<String>): List<PlacedWidget> =
+    filter { effectiveSlot(it, slots) == slot }
+
+/** Where a dragged widget would land: at [index] among the other widgets in [slot]. */
+data class WidgetDrop(val slot: String, val index: Int)
+
+/**
+ * The place to drop widget [draggedId] nearest to [y] (root coordinates), and the y where
+ * that place is: before one of the widgets in a slot, or after the last one. [bounds] are the
+ * list items on screen (see [WidgetBoundsKeys]); places scrolled out of view are skipped.
+ */
+fun nearestWidgetDrop(
+    widgets: List<PlacedWidget>,
+    draggedId: Int,
+    slots: List<String>,
+    bounds: Map<String, Rect>,
+    y: Float,
+): Pair<WidgetDrop, Float>? {
+    var best: Pair<WidgetDrop, Float>? = null
+    fun consider(drop: WidgetDrop, at: Float?) {
+        if (at == null) return
+        if (best == null || abs(at - y) < abs(best!!.second - y)) best = drop to at
+    }
+    for (slot in slots) {
+        val inSlot = widgets.inSlot(slot, slots)
+        val others = inSlot.filter { it.id != draggedId }
+        // The end of a place: where the next part of the list starts.
+        val end = bounds[WidgetBoundsKeys.slotEnd(slot)]?.top
+        others.forEachIndexed { k, other -> consider(WidgetDrop(slot, k), bounds[WidgetBoundsKeys.widget(other.id)]?.top) }
+        consider(WidgetDrop(slot, others.size), end)
+        // Where the dragged widget is now counts as a place too: dropping there changes nothing.
+        val own = inSlot.indexOfFirst { it.id == draggedId }
+        if (own >= 0) consider(WidgetDrop(slot, own), bounds[WidgetBoundsKeys.widget(draggedId)]?.top)
+    }
+    return best
+}
+
+/** [widgets] with widget [draggedId] moved to [drop]. */
+fun applyWidgetDrop(widgets: List<PlacedWidget>, draggedId: Int, drop: WidgetDrop, slots: List<String>): List<PlacedWidget> {
+    val dragged = widgets.firstOrNull { it.id == draggedId }?.copy(slot = drop.slot) ?: return widgets
+    val rest = widgets.filterNot { it.id == draggedId }.map {
+        // Settle widgets shown at the end because their divider is gone, so they stay put.
+        if (effectiveSlot(it, slots) != it.slot) it.copy(slot = WidgetSlot.BOTTOM) else it
+    }
+    val others = rest.inSlot(drop.slot, slots)
+    val at = others.getOrNull(drop.index)?.let(rest::indexOf)
+        ?: others.lastOrNull()?.let { rest.indexOf(it) + 1 }
+        ?: rest.size
+    return rest.toMutableList().apply { add(at, dragged) }
+}
+
+/** Keys for the list items whose positions widget dragging needs. */
+object WidgetBoundsKeys {
+    const val START_GAP = "start-gap"
+    const val LIST_END = "list-end"
+    fun widget(id: Int) = "widget:$id"
+    fun divider(id: String) = "divider:$id"
+
+    /** The item right after [slot]'s widgets. */
+    fun slotEnd(slot: String): String = when {
+        slot == WidgetSlot.TOP -> START_GAP
+        slot == WidgetSlot.BOTTOM -> LIST_END
+        else -> divider(slot.removePrefix(WidgetSlot.beforeDivider("")))
+    }
+}
+
+/**
+ * Records this item's position (unclipped, in root coordinates) in [bounds] under [key], for
+ * as long as it's on screen.
+ */
+@Composable
+fun Modifier.tracked(bounds: MutableMap<String, Rect>, key: String, onPlaced: (Rect) -> Unit = {}): Modifier {
+    DisposableEffect(bounds, key) { onDispose { bounds.remove(key) } }
+    return onGloballyPositioned {
+        val p = it.positionInRoot()
+        val rect = Rect(p.x, p.y, p.x + it.size.width, p.y + it.size.height)
+        bounds[key] = rect
+        onPlaced(rect)
+    }
+}
+
+/**
+ * A widget in the list: full width unless the user made it narrower, in which case it sits
+ * on the left or in the middle, like the app names (Launcher preferences). A long press opens
+ * [menu]; the widget itself handles every other touch. While [resizing], a frame with handles
+ * shows around it: dragging the top or bottom handle changes its height, a side handle its
+ * width, and letting go saves the size ([onResize], in dp; null means the default: full width, or
+ * the widget's own height).
+ */
+@Composable
+fun WidgetRow(
+    widget: PlacedWidget,
+    info: AppWidgetProviderInfo,
+    host: WidgetHost,
+    onLongPress: (x: Float, y: Float) -> Unit,
+    onLongPressMove: (x: Float, y: Float) -> Unit,
+    onLongPressEnd: (cancelled: Boolean) -> Unit,
+    pressed: Boolean,
+    // While dragged: how far to draw the widget from its place, following the finger.
+    dragOffset: () -> Float,
+    menuOpen: Boolean,
+    onDismissMenu: () -> Unit,
+    menu: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+    resizing: Boolean,
+    frameColor: Color,
+    onResize: (width: Float?, height: Float?) -> Unit,
+    onFrameBounds: (Rect) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val view = remember(widget.id, context) {
+        (host.host.createView(context, widget.id, info) as WidgetView).apply { setPadding(0, 0, 0, 0) }
+    }
+    view.onLongPress = onLongPress
+    view.onLongPressMove = onLongPressMove
+    view.onLongPressEnd = onLongPressEnd
+
+    val centered = LocalAppListStyle.current == AppListStyle.Centered
+    val heights = widgetHeightRange(info)
+    // The size while a handle is being dragged; saved, and cleared, once the new size is stored.
+    var dragHeight by remember(widget.id) { mutableStateOf<Dp?>(null) }
+    var dragWidth by remember(widget.id) { mutableStateOf<Dp?>(null) }
+    LaunchedEffect(widget.height, widget.width) { dragHeight = null; dragWidth = null }
+    val height = (dragHeight ?: widget.height?.dp ?: defaultWidgetHeight(info)).coerceIn(heights.start, heights.endInclusive)
+    val resizingNow = dragHeight != null || dragWidth != null
+
+    // Tell the widget how much room it has, so it can pick a layout to suit; not on every
+    // step of a resize, only once it settles.
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    LaunchedEffect(size, resizingNow) {
+        if (size == IntSize.Zero || resizingNow) return@LaunchedEffect
+        val w = with(density) { size.width.toDp().value }
+        val h = with(density) { size.height.toDp().value }
+        view.updateAppWidgetSize(Bundle(), listOf(SizeF(w, h)))
+    }
+
+    val scale by animateFloatAsState(if (pressed) PressedScale else 1f, tween(120), label = "widgetPressScale")
+    val corner = dimensionResource(android.R.dimen.system_app_widget_background_radius)
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = WidgetHorizontalPadding, vertical = WidgetVerticalPadding),
+        contentAlignment = if (centered) Alignment.TopCenter else Alignment.TopStart,
+    ) {
+        // As wide as there's room for, at most.
+        val available = maxWidth
+        val widths = widgetWidthRange(info, available)
+        val width = (dragWidth ?: widget.width?.dp ?: available).coerceIn(widths.start, widths.endInclusive)
+        Box(
+            Modifier
+                .width(width)
+                .onGloballyPositioned { onFrameBounds(it.boundsInRoot()) }
+                // The resize frame, just outside the widget's edge.
+                .drawWithContent {
+                    drawContent()
+                    if (resizing) {
+                        val inset = FrameInset.toPx()
+                        drawRoundRect(
+                            color = frameColor,
+                            topLeft = Offset(-inset, -inset),
+                            size = Size(size.width + 2 * inset, size.height + 2 * inset),
+                            cornerRadius = CornerRadius((corner + FrameInset).toPx()),
+                            style = Stroke(FrameWidth.toPx()),
+                        )
+                    }
+                }
+        ) {
+            AndroidView(
+                factory = { view.also { (it.parent as? android.view.ViewGroup)?.removeView(it) } },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(height)
+                    .graphicsLayer { scaleX = scale; scaleY = scale; translationY = dragOffset() }
+                    // Rounded like widgets on other home screens; the system says how round.
+                    .clip(RoundedCornerShape(corner))
+                    .onSizeChanged { size = it },
+            )
+            if (resizing) {
+                fun dragVertically(dy: Dp) {
+                    dragHeight = ((dragHeight ?: height) + dy).coerceIn(heights.start, heights.endInclusive)
+                }
+                // Centered, the widget grows on both sides, so the handle keeps up with the finger.
+                fun dragHorizontally(dx: Dp) {
+                    val grow = if (centered) dx * 2 else dx
+                    dragWidth = ((dragWidth ?: width) + grow).coerceIn(widths.start, widths.endInclusive)
+                }
+                fun end() {
+                    if (dragHeight == null && dragWidth == null) return
+                    val w = dragWidth ?: width
+                    // Within a hair of the full width counts as full width, so it keeps filling the row.
+                    onResize(if (w >= available - 1.dp) null else w.value, dragHeight?.value ?: widget.height)
+                }
+                val edge = HandleTouchSize / 2 + FrameInset
+                if (canResizeVertically(info)) {
+                    ResizeHandle(frameColor, Modifier.align(Alignment.TopCenter).offset(y = -edge), onDrag = { _, dy -> dragVertically(-dy) }, onEnd = ::end)
+                    ResizeHandle(frameColor, Modifier.align(Alignment.BottomCenter).offset(y = edge), onDrag = { _, dy -> dragVertically(dy) }, onEnd = ::end)
+                }
+                if (canResizeHorizontally(info)) {
+                    // On the left, the widget's left edge stays put, so only the right side has a handle.
+                    if (centered) {
+                        ResizeHandle(frameColor, Modifier.align(Alignment.CenterStart).offset(x = -edge), onDrag = { dx, _ -> dragHorizontally(-dx) }, onEnd = ::end)
+                    }
+                    ResizeHandle(frameColor, Modifier.align(Alignment.CenterEnd).offset(x = edge), onDrag = { dx, _ -> dragHorizontally(dx) }, onEnd = ::end)
+                }
+            }
+            LongPressMenu(expanded = menuOpen, onDismiss = onDismissMenu, content = menu)
+        }
+    }
+}
+
+private val FrameInset = 6.dp
+private val FrameWidth = 2.dp
+private val HandleTouchSize = 48.dp
+private val HandleSize = 16.dp
+
+/**
+ * A round handle on the resize frame. Reports how far the finger moved, in dp, measured on
+ * the screen: the handle itself moves as the widget changes size, so its own coordinates won't do.
+ */
+@Composable
+private fun ResizeHandle(color: Color, modifier: Modifier, onDrag: (dx: Dp, dy: Dp) -> Unit, onEnd: () -> Unit) {
+    val density = LocalDensity.current
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    // The gesture below outlives recompositions: always call the latest handlers.
+    val currentOnDrag by rememberUpdatedState(onDrag)
+    val currentOnEnd by rememberUpdatedState(onEnd)
+    Box(
+        modifier
+            .size(HandleTouchSize)
+            // Side handles sit near the screen edge: keep the system's back swipe from taking them.
+            .systemGestureExclusion()
+            .onGloballyPositioned { origin = it.positionInRoot() }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    var last = origin + down.position
+                    while (true) {
+                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        val now = origin + change.position
+                        with(density) { currentOnDrag((now.x - last.x).toDp(), (now.y - last.y).toDp()) }
+                        last = now
+                        change.consume()
+                    }
+                    currentOnEnd()
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(HandleSize)
+                .background(color, CircleShape)
+        )
+    }
+}
+
+/** Whether the widget lets itself be made narrower or wider. */
+fun canResizeHorizontally(info: AppWidgetProviderInfo): Boolean =
+    info.resizeMode and AppWidgetProviderInfo.RESIZE_HORIZONTAL != 0
+
+/** How narrow and how wide the widget may be made: as the widget declares it, within [available]. */
+@Composable
+private fun widgetWidthRange(info: AppWidgetProviderInfo, available: Dp): ClosedRange<Dp> {
+    val density = LocalDensity.current
+    val max = if (info.maxResizeWidth > 0) with(density) { info.maxResizeWidth.toDp() }.coerceAtMost(available) else available
+    val min = with(density) { (if (info.minResizeWidth > 0) info.minResizeWidth else info.minWidth).toDp() }
+        .coerceIn(MinWidgetHeight, max)
+    return min..max
+}
+
+/** Whether the widget lets itself be made taller or shorter. */
+fun canResizeVertically(info: AppWidgetProviderInfo): Boolean =
+    info.resizeMode and AppWidgetProviderInfo.RESIZE_VERTICAL != 0
+
+/** The widget's default height: what it asks for at least, or its default number of rows. */
+@Composable
+private fun defaultWidgetHeight(info: AppWidgetProviderInfo): Dp {
+    val density = LocalDensity.current
+    val minimum = with(density) { info.minHeight.toDp() }
+    val fromCells = CellHeight * info.targetCellHeight
+    return maxOf(minimum, fromCells, MinWidgetHeight)
+}
+
+/** How short and how tall the widget may be made, as the widget declares it (within reason). */
+@Composable
+private fun widgetHeightRange(info: AppWidgetProviderInfo): ClosedRange<Dp> {
+    val density = LocalDensity.current
+    val min = with(density) { (if (info.minResizeHeight > 0) info.minResizeHeight else info.minHeight).toDp() }
+        .coerceAtLeast(MinWidgetHeight)
+    val declaredMax = if (info.maxResizeHeight > 0) with(density) { info.maxResizeHeight.toDp() } else MaxWidgetHeight
+    val max = declaredMax.coerceIn(min, MaxWidgetHeight)
+    return min..max
+}
+
+private val MaxWidgetHeight = 640.dp
+
+private class WidgetChoice(val info: AppWidgetProviderInfo, val label: String, val appName: String, val icon: ImageBitmap?)
+
+/** Every widget on the phone, by app, to pick one to add. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun WidgetPickerDialog(
+    host: WidgetHost,
+    onPick: (AppWidgetProviderInfo) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val choices = remember {
+        val pm = context.packageManager
+        val dpi = context.resources.displayMetrics.densityDpi
+        host.manager.getInstalledProvidersForProfile(Process.myUserHandle()).map { info ->
+            val appName = runCatching {
+                pm.getApplicationLabel(pm.getApplicationInfo(info.provider.packageName, 0)).toString()
+            }.getOrDefault(info.provider.packageName)
+            WidgetChoice(
+                info = info,
+                label = info.loadLabel(pm),
+                appName = appName,
+                icon = runCatching { info.loadIcon(context, dpi)?.toBitmap()?.asImageBitmap() }.getOrNull(),
+            )
+        }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, WidgetChoice::appName).thenBy(String.CASE_INSENSITIVE_ORDER, WidgetChoice::label))
+    }
+    // Just the list: no title or buttons. Tapping outside, or Back, closes it.
+    BasicAlertDialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+        ) {
+            if (choices.isEmpty()) {
+                Text(stringResource(R.string.no_widgets), Modifier.padding(24.dp))
+            } else {
+                LazyColumn(
+                    Modifier.heightIn(max = 560.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp),
+                ) {
+                    items(choices, key = { it.info.provider.flattenToString() }) { choice ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onPick(choice.info) }
+                                .padding(vertical = 12.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            Box(Modifier.size(36.dp)) {
+                                choice.icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(36.dp)) }
+                            }
+                            // The icon shows the app; widgets of one app are listed together.
+                            Text(
+                                choice.label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

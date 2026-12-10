@@ -7,6 +7,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.semantics.Role
+import com.example.sonet.data.AppListStyle
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.widthIn
@@ -163,4 +170,59 @@ fun GroupNameDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
     )
+}
+
+/**
+ * Launcher preferences, from the home screen's long-press menu. Choices apply (and are saved)
+ * as soon as they're picked; Done just closes the dialog.
+ */
+@Composable
+fun LauncherPreferencesDialog(
+    appListStyle: AppListStyle,
+    onAppListStyleChange: (AppListStyle) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.launcher_preferences)) },
+        text = {
+            // App list style, the only preference so far.
+            Column(Modifier.selectableGroup()) {
+                AppListStyle.entries.forEach { style ->
+                    RadioRow(
+                        label = stringResource(style.label),
+                        selected = style == appListStyle,
+                        onClick = { onAppListStyleChange(style) },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.done)) }
+        },
+    )
+}
+
+private val AppListStyle.label: Int
+    get() = when (this) {
+        AppListStyle.LeftWithIcons -> R.string.app_list_style_left_with_icons
+        AppListStyle.Left -> R.string.app_list_style_left
+        AppListStyle.Centered -> R.string.app_list_style_centered
+    }
+
+/** A radio button with its label; the whole row is the touch target. */
+@Composable
+private fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // The row handles the click, so the button itself doesn't need to.
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.width(16.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
 }

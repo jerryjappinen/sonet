@@ -33,6 +33,8 @@ sealed interface DropTarget {
      * between the last app and the first folder (null): dropping here makes a new section.
      */
     data class NewSection(val beforeDividerId: String?) : DropTarget
+    /** The space above the first app: dropping here makes a new section at the top. */
+    data object NewFirstSection : DropTarget
 }
 
 /**
@@ -162,8 +164,8 @@ class DragState(private val moveThresholdPx: Float) {
 
 /**
  * Marks a row as a drop target, tracking its position as the list scrolls. [edge], if given,
- * is the target for the row's top and bottom quarters. [extendBelowPx] makes the target reach
- * further down than the row itself, e.g. into empty space below the list.
+ * is the target for the row's top and bottom quarters. [extendBelowPx] and [extendAbovePx] make
+ * the target reach further down or up than the row itself, e.g. into empty space around the list.
  */
 @Composable
 fun Modifier.dropTarget(
@@ -171,6 +173,7 @@ fun Modifier.dropTarget(
     target: DropTarget,
     edge: DropTarget? = null,
     extendBelowPx: Float = 0f,
+    extendAbovePx: Float = 0f,
 ): Modifier {
     DisposableEffect(state, target) { onDispose { state.unregister(target) } }
     DisposableEffect(state, target, edge) {
@@ -178,12 +181,15 @@ fun Modifier.dropTarget(
         onDispose { }
     }
     return onGloballyPositioned {
-        if (extendBelowPx == 0f) {
+        if (extendBelowPx == 0f && extendAbovePx == 0f) {
             state.register(target, it.boundsInRoot())
         } else {
             // Not boundsInRoot: that's clipped, and empty (Rect.Zero) for a row with no height.
             val top = it.positionInRoot()
-            state.register(target, Rect(top.x, top.y, top.x + it.size.width, top.y + it.size.height + extendBelowPx))
+            state.register(
+                target,
+                Rect(top.x, top.y - extendAbovePx, top.x + it.size.width, top.y + it.size.height + extendBelowPx),
+            )
         }
     }
 }

@@ -36,6 +36,20 @@ fun List<MainSection>.withNewSection(app: AppEntry, beforeDividerId: String?, ne
 }
 
 /**
+ * The main-list sections with [app] moved into a section of its own at the very top. The first
+ * section is the one no divider claims, so [app] takes that place, and the apps that were in
+ * it move below a new divider, [newId]. A section left empty disappears with its divider.
+ */
+fun List<MainSection>.withNewFirstSection(app: AppEntry, newId: String): List<MainSection> {
+    val rest = map { section -> section.copy(apps = section.apps.filterNot { it.key == app.key }) }
+        .filter { it.apps.isNotEmpty() }
+    if (rest.isEmpty()) return this
+    val first = rest.first()
+    val below = if (first.dividerId == null) listOf(first.copy(dividerId = newId)) + rest.drop(1) else rest
+    return listOf(MainSection(null, listOf(app))) + below
+}
+
+/**
  * The main-list sections with the divider [dividerId] moved so that, of the apps in the two
  * sections around it, exactly those in [above] sit above it. Unchanged if either side would
  * end up empty.

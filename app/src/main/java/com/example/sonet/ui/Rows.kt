@@ -27,23 +27,49 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
 import com.example.sonet.data.AppEntry
+import com.example.sonet.data.AppListStyle
 import com.example.sonet.data.AppRepository
 
 val IconSize = AppRepository.ICON_SIZE_DP.dp
 val RowHorizontalPadding = 32.dp
+
+/**
+ * The app list style from Launcher preferences, for every list row: the main list and folder
+ * popups. Only "Left with icons" shows icons; "Left" gets wider side margins, "Centered" centres
+ * the names. The floating buttons don't use it.
+ */
+val LocalAppListStyle = compositionLocalOf { AppListStyle.LeftWithIcons }
+
+val AppListStyle.showsIcons: Boolean get() = this == AppListStyle.LeftWithIcons
+
+/** Extra side margin for the "Left" style, which has no icons. */
+private val LeftStyleExtraMargin = 12.dp
+
+/** Side margin of list content (rows and section lines) for [style]. */
+private fun sideMargin(base: Dp, style: AppListStyle): Dp =
+    if (style == AppListStyle.Left) base + LeftStyleExtraMargin else base
 
 /**
  * App names are larger than Material's bodyLarge (16sp) so they read comfortably at a glance:
@@ -53,9 +79,18 @@ val RowHorizontalPadding = 32.dp
 private val MainListTitleSize = 24.sp
 private val PopupTitleSize = 20.sp
 
+/**
+ * Row title text. Without icons ("Left" and "Centered"), names are a little larger, since
+ * they carry the row on their own. Sizes are in sp, so the system font size still applies.
+ */
 @Composable
-private fun rowTitleStyle(size: TextUnit) =
-    MaterialTheme.typography.bodyLarge.copy(fontSize = size, lineHeight = size * 1.3f)
+private fun rowTitleStyle(size: TextUnit): TextStyle {
+    val scaled = if (LocalAppListStyle.current.showsIcons) size else size * NoIconTitleScale
+    return MaterialTheme.typography.bodyLarge.copy(fontSize = scaled, lineHeight = scaled * 1.3f)
+}
+
+/** How much larger row titles are in the list styles without icons. */
+private const val NoIconTitleScale = 1.15f
 
 /**
  * Text colors and size for a row: on the wallpaper (the main list) they come from
@@ -74,6 +109,10 @@ fun surfaceRowStyle() = RowStyle(
     titleSize = PopupTitleSize,
 )
 
+private const val PressedScale = 0.95f
+private const val PressedAlpha = 0.7f
+private const val HighlightAlpha = 0.14f
+
 /**
  * One line in a list: [leading] icon, [title]. [gestures] goes *after* the
  * click handler so a long press can stop the tap from firing. [menu] is the long-press menu.
@@ -91,29 +130,44 @@ fun ListRow(
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
     dimmed: Boolean = false,
+    pressed: Boolean = false,
     horizontalPadding: Dp = RowHorizontalPadding,
 ) {
-    val highlight = when {
-        highlighted -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
-        else -> Color.Transparent
-    }
+    // Held (long-pressed, not yet dragged): shrinks and fades a little rather than lighting up.
+    val pressScale by animateFloatAsState(if (pressed) PressedScale else 1f, tween(120), label = "pressScale")
+    val pressAlpha by animateFloatAsState(if (pressed) PressedAlpha else 1f, tween(120), label = "pressAlpha")
+    // Drop-target highlight: a faint wash of the row's own text colour, so it suits both dark
+    // and light text and both the wallpaper and popups.
+    val highlight = if (highlighted) style.text.copy(alpha = HighlightAlpha) else Color.Transparent
+    val listStyle = LocalAppListStyle.current
+    val centered = listStyle == AppListStyle.Centered
     Box(modifier.padding(horizontal = 8.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .background(highlight)
-                .clickable(onClick = onClick)
+                // No ripple: it would stay lit for as long as a row is held. Holding shows the
+                // shrink-and-fade instead, and a tap launches straight away.
+                .clickable(interactionSource = null, indication = null, onClick = onClick)
                 .then(gestures)
-                .padding(horizontal = horizontalPadding - 8.dp, vertical = 10.dp)
-                .alpha(if (dimmed) 0.35f else 1f),
+                .padding(horizontal = sideMargin(horizontalPadding, listStyle) - 8.dp, vertical = 10.dp)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                    alpha = if (dimmed) 0.35f else pressAlpha
+                },
+            horizontalArrangement = if (centered) Arrangement.Center else Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CompositionLocalProvider(LocalIconTint provides style.text) { leading() }
-            Spacer(Modifier.width(16.dp))
+            if (listStyle.showsIcons) {
+                CompositionLocalProvider(LocalIconTint provides style.text) { leading() }
+                Spacer(Modifier.width(16.dp))
+            }
             Text(
                 text = title,
                 style = rowTitleStyle(style.titleSize).copy(shadow = style.shadow),
+                textAlign = if (centered) TextAlign.Center else TextAlign.Start,
                 color = style.text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -180,11 +234,27 @@ fun EndGapRow(active: Boolean, lineOffset: Dp, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Takes no space at the start of the list; while an app is dragged into the space above the
+ * first app ([active]), shows a line there where its new section would start.
+ */
+@Composable
+fun StartGapRow(active: Boolean, lineOffset: Dp, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(0.dp)) {
+        if (active) {
+            Box(
+                Modifier.fillMaxWidth().requiredHeight(lineOffset * 2).offset(y = -lineOffset),
+                contentAlignment = Alignment.Center,
+            ) { SectionLine() }
+        }
+    }
+}
+
 @Composable
 private fun SectionLine() {
     Box(
         Modifier
-            .padding(horizontal = RowHorizontalPadding)
+            .padding(horizontal = sideMargin(RowHorizontalPadding, LocalAppListStyle.current))
             .fillMaxWidth()
             .height(2.dp)
             .background(MaterialTheme.colorScheme.primary, CircleShape)
@@ -228,6 +298,39 @@ fun AppIcon(app: AppEntry, size: Dp = IconSize) {
     )
 }
 
+/**
+ * What follows the finger while an app is dragged: its icon, or its name in the list styles
+ * without icons. Centred on the finger, just above it so the finger doesn't cover it.
+ * [pointer] is read at layout time, so moving the finger doesn't recompose.
+ */
+@Composable
+fun DragGhost(app: AppEntry, pointer: () -> Offset, style: RowStyle, iconSize: Dp) {
+    val lift = with(LocalDensity.current) { (iconSize / 4).roundToPx() }
+    Box(
+        Modifier.layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+            layout(0, 0) {
+                val at = pointer()
+                placeable.place(
+                    (at.x - placeable.width / 2f).roundToInt(),
+                    (at.y - placeable.height - lift).roundToInt(),
+                )
+            }
+        }
+    ) {
+        if (LocalAppListStyle.current.showsIcons) {
+            CompositionLocalProvider(LocalIconTint provides style.text) { AppIcon(app, iconSize) }
+        } else {
+            Text(
+                text = app.label,
+                style = rowTitleStyle(style.titleSize).copy(shadow = style.shadow),
+                color = style.text,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
 /** Color for monochrome app icons; rows set it to their text color. */
 val LocalIconTint = compositionLocalOf { Color.Unspecified }
 
@@ -235,21 +338,24 @@ val LocalIconTint = compositionLocalOf { Color.Unspecified }
 @Composable
 fun FolderIcon(apps: List<AppEntry>) {
     val mini = (IconSize - 8.dp) / 2
+    // Same colour as the app icons around it (the row's text colour), on a faint wash of that
+    // colour, so the tile reads on any wallpaper.
+    val tint = LocalIconTint.current.takeOrElse { MaterialTheme.colorScheme.onSurface }
     Box(
         Modifier
             .size(IconSize)
             .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.secondaryContainer)
+            .background(tint.copy(alpha = FolderTileAlpha))
             .padding(3.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             apps.take(4).chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    CompositionLocalProvider(LocalIconTint provides MaterialTheme.colorScheme.onSecondaryContainer) {
-                        row.forEach { AppIcon(it, mini) }
-                    }
+                    row.forEach { AppIcon(it, mini) }
                 }
             }
         }
     }
 }
+
+private const val FolderTileAlpha = 0.18f

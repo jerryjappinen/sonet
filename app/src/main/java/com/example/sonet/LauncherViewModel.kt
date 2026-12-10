@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.sonet.R
 import com.example.sonet.data.AppEntry
+import com.example.sonet.data.AppListStyle
 import com.example.sonet.data.AppRepository
 import com.example.sonet.data.AppSections
 import com.example.sonet.data.DefaultApps
@@ -14,7 +15,12 @@ import com.example.sonet.data.InstalledApps
 import com.example.sonet.data.MainSection
 import com.example.sonet.data.GroupStore
 import com.example.sonet.data.HiddenAppsStore
+import com.example.sonet.data.LauncherPreferencesStore
 import com.example.sonet.data.LegacyMoreFolder
+import com.example.sonet.data.PlacedWidget
+import com.example.sonet.data.WidgetSlot
+import com.example.sonet.data.WidgetStore
+import com.example.sonet.system.WidgetHost
 import com.example.sonet.data.partitionApps
 import com.example.sonet.ui.LauncherActions
 import kotlinx.coroutines.flow.SharingStarted
@@ -36,6 +42,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val groupStore = GroupStore(application)
     private val dividerStore = DividerStore(application)
     private val hiddenStore = HiddenAppsStore(application)
+    private val preferencesStore = LauncherPreferencesStore(application)
+    private val widgetStore = WidgetStore(application)
+    val widgetHost = WidgetHost(application)
+
+    /** Widgets on the home screen, in order; see [WidgetSlot] for where each sits. */
+    val widgets: StateFlow<List<PlacedWidget>> = widgetStore.widgets
+
+    val appListStyle: StateFlow<AppListStyle> = preferencesStore.appListStyle
 
     private val apps: StateFlow<InstalledApps?> = repository.changes()
         .conflate()
@@ -51,6 +65,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }.stateIn(viewModelScope, SharingStarted.Eagerly, AppSections())
 
     init {
+        // Forget widgets whose app is gone, and release ids left over from an interrupted add.
+        val placed = widgetStore.widgets.value.filter { widgetHost.info(it.id) != null }
+        if (placed != widgetStore.widgets.value) widgetStore.save(placed)
+        widgetHost.deleteAllExcept(placed.mapTo(HashSet()) { it.id })
+
         // First run: put the common Google apps in a "Google" group, once the app list is known.
         viewModelScope.launch {
             val installed = apps.filterNotNull().first()
@@ -76,6 +95,26 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     override fun setHidden(app: AppEntry, hidden: Boolean) = hiddenStore.setHidden(app.key, hidden)
 
     override fun removeFromGroup(app: AppEntry) = groupStore.removeMember(app.key)
+
+    override fun setAppListStyle(style: AppListStyle) = preferencesStore.setAppListStyle(style)
+
+    /**
+     * A widget that has been bound (and set up, if it asked to be): it goes first in [slot],
+     * e.g. the top of the list.
+     */
+    fun placeWidget(id: Int, slot: String) {
+        widgetStore.save(listOf(PlacedWidget(id, slot)) + widgetStore.widgets.value)
+    }
+
+    /** A widget whose add was cancelled, or that's being removed: the system can forget it. */
+    fun discardWidget(id: Int) = widgetHost.host.deleteAppWidgetId(id)
+
+    override fun saveWidgets(widgets: List<PlacedWidget>) = widgetStore.save(widgets)
+
+    override fun removeWidget(id: Int) {
+        widgetStore.save(widgetStore.widgets.value.filterNot { it.id == id })
+        discardWidget(id)
+    }
 
     override fun renameGroup(groupId: String, name: String) = groupStore.rename(groupId, name.trim())
 
