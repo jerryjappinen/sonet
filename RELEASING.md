@@ -107,12 +107,32 @@ Actions → Variables**):
 
 These are repository settings on GitHub:
 
-- **Settings → Rules → Rulesets:** add a ruleset for the default branch that:
-  - requires a pull request, with approval from Code Owners (`.github/CODEOWNERS`);
-  - requires the status checks **Build, test and lint** and **Analyze (java-kotlin)**;
-  - blocks force pushes and deletion.
-- **Settings → Rules → Rulesets:** add a tag ruleset for `v*` that only you can create, update
-  or delete, so nobody else can start a release.
+Open a pull request first and let its checks run once: GitHub only offers checks it has seen
+in the last week when you pick required checks.
+
+- **Settings → Rules → Rulesets → New ruleset → New branch ruleset**, named `main`:
+  - *Enforcement status:* **Active**. *Bypass list:* empty.
+  - *Target branches:* **Include default branch**.
+  - Turn on **Restrict deletions** and **Block force pushes**.
+  - Turn on **Require a pull request before merging**, with *Required approvals* at **0**.
+    GitHub doesn't let you approve your own pull request, so with a single maintainer, any
+    required approval (including *Require review from Code Owners*) would stop you merging
+    your own work. Turn on *Require conversation resolution before merging*. Allow the
+    **Merge** method (the one used so far); the others are up to you.
+  - Turn on **Require status checks to pass**, and add **Build, test and lint**,
+    **Flag security-sensitive changes**, **Analyze (java-kotlin)** and **Analyze (actions)**,
+    each with the source **GitHub Actions**. Leave *Require branches to be up to date before
+    merging* off.
+  - Turn on **Require code scanning results**: tool **CodeQL**, *Security alerts* **High or
+    higher**, *Alerts* **Errors**.
+  - Leave everything else off.
+- **Settings → Rules → Rulesets → New ruleset → New tag ruleset**, named `Release tags`:
+  - *Enforcement status:* **Active**. *Bypass list:* **Repository admin**, set to **Always
+    allow**.
+  - *Target tags:* **Include by pattern** `v*`.
+  - Turn on **Restrict creations**, **Restrict updates** and **Restrict deletions**. Only you
+    (as the admin) can then create, move or delete version tags, so only you can start a
+    release.
 - **Settings → Actions → General:**
   - set *Approval for running fork pull request workflows* to **Require approval for all
     external contributors**;
