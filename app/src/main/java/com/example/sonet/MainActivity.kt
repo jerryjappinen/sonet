@@ -34,8 +34,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             SonetTheme {
                 val sections by viewModel.sections.collectAsStateWithLifecycle()
+                val appListStyle by viewModel.appListStyle.collectAsStateWithLifecycle()
                 LauncherScreen(
                     sections = sections,
+                    appListStyle = appListStyle,
                     homePressed = homePressed,
                     actions = viewModel,
                 )

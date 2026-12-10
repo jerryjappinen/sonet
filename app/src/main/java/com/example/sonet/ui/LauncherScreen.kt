@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.TextStyle
 import com.example.sonet.R
 import com.example.sonet.data.AppEntry
+import com.example.sonet.data.AppListStyle
 import com.example.sonet.data.AppSections
 import com.example.sonet.data.MainSection
 import com.example.sonet.data.withNewSection
@@ -108,6 +109,7 @@ interface LauncherActions {
     fun removeDivider(dividerId: String)
     /** Saves the main list's sections as given, e.g. after dragging an app or a divider. */
     fun saveSections(main: List<MainSection>)
+    fun setAppListStyle(style: AppListStyle)
 }
 
 private sealed interface NameDialog {
@@ -118,6 +120,8 @@ private sealed interface NameDialog {
 @Composable
 fun LauncherScreen(
     sections: AppSections,
+    // Chosen in Launcher preferences: whether rows show icons and how they're aligned.
+    appListStyle: AppListStyle,
     homePressed: Flow<Unit>,
     actions: LauncherActions,
 ) {
@@ -139,6 +143,7 @@ fun LauncherScreen(
     var screenWidth by remember { mutableIntStateOf(0) }
     // Where the long-press menu for empty space is open, if it is.
     var emptySpaceMenuAt by remember { mutableStateOf<Offset?>(null) }
+    var showPreferences by rememberSaveable { mutableStateOf(false) }
     val occupied = remember { OccupiedAreas() }
     // The finger that opened a long-press menu is still down (see LocalMenuFingerDown).
     var fingerDown by remember { mutableStateOf(false) }
@@ -175,6 +180,7 @@ fun LauncherScreen(
         openFolder = null
         openMenu = null
         nameDialog = null
+        showPreferences = false
         drag.cancel()
         emptySpaceMenuAt = null
         scope.launch { listState.animateScrollToItem(0) }
@@ -285,7 +291,10 @@ fun LauncherScreen(
     val navBarPadding = WindowInsets.navigationBars.asPaddingValues()
 
     // Light scrim over the wallpaper so the list stays readable on busy images.
-    CompositionLocalProvider(LocalMenuFingerDown provides fingerDown) {
+    CompositionLocalProvider(
+        LocalMenuFingerDown provides fingerDown,
+        LocalAppListStyle provides appListStyle,
+    ) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -509,6 +518,7 @@ fun LauncherScreen(
             emptySpaceMenuAt?.let { at ->
                 Box(Modifier.offset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }) {
                     LongPressMenu(expanded = true, onDismiss = { emptySpaceMenuAt = null }) {
+                        MenuItem(R.string.launcher_preferences) { emptySpaceMenuAt = null; showPreferences = true }
                         MenuItem(R.string.change_wallpaper) { emptySpaceMenuAt = null; openWallpaperSettings(context) }
                         MenuItem(R.string.change_font_size) { emptySpaceMenuAt = null; openFontSizeSettings(context) }
                         MenuItem(R.string.hidden_apps, enabled = sections.hidden.isNotEmpty()) {
@@ -529,15 +539,20 @@ fun LauncherScreen(
                 onDropOut = ::onDropFromFolder,
             )
 
-            // The icon following the finger while dragging.
+            // The app (icon or name) following the finger while dragging.
             val dragged = drag.dragging
             if (dragged != null && drag.moved) {
-                val half = with(density) { (DragIconSize / 2).toPx() }
-                Box(Modifier.offset { IntOffset((drag.pointer.x - half).roundToInt(), (drag.pointer.y - half * 2.5f).roundToInt()) }) {
-                    CompositionLocalProvider(LocalIconTint provides contrast.text) { AppIcon(dragged, DragIconSize) }
-                }
+                DragGhost(dragged, pointer = { drag.pointer }, style = wallpaperStyle, iconSize = DragIconSize)
             }
         }
+    }
+
+    if (showPreferences) {
+        LauncherPreferencesDialog(
+            appListStyle = appListStyle,
+            onAppListStyleChange = actions::setAppListStyle,
+            onDismiss = { showPreferences = false },
+        )
     }
 
     when (val dialog = nameDialog) {
@@ -685,14 +700,11 @@ private fun FolderPopupHost(
         }
     }
 
-    // The held app's icon follows the finger inside the panel too. Once it's dragged out,
-    // the main list's drag takes over drawing it.
+    // The held app follows the finger inside the panel too. Once it's dragged out, the main
+    // list's drag takes over drawing it.
     val held = heldApp
     if (held != null && movedInside && !draggedOut) {
-        val half = with(density) { (DragIconSize / 2).toPx() }
-        Box(Modifier.offset { IntOffset((fingerAt.x - half).roundToInt(), (fingerAt.y - half * 2.5f).roundToInt()) }) {
-            CompositionLocalProvider(LocalIconTint provides surfaceRowStyle().text) { AppIcon(held, DragIconSize) }
-        }
+        DragGhost(held, pointer = { fingerAt }, style = surfaceRowStyle(), iconSize = DragIconSize)
     }
 }
 

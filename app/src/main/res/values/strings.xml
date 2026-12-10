@@ -15,6 +15,12 @@
     <string name="save">Save</string>
     <string name="cancel">Cancel</string>
     <string name="remove_divider">Remove divider</string>
+    <string name="launcher_preferences">Launcher preferences</string>
+    <string name="app_list_style">App list style</string>
+    <string name="app_list_style_left_with_icons">Left with icons</string>
+    <string name="app_list_style_left">Left</string>
+    <string name="app_list_style_centered">Centered</string>
+    <string name="done">Done</string>
     <string name="change_wallpaper">Change wallpaper</string>
     <string name="change_font_size">Change font size</string>
     <string name="hide_app">Hide app</string>
