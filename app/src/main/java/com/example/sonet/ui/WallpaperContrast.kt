@@ -52,7 +52,7 @@ private fun contrastFor(context: Context, darkText: Boolean): WallpaperContrast 
             darkText = false,
             text = text,
             secondaryText = text.copy(alpha = 0.8f),
-            scrim = Color.Black.copy(alpha = 0.35f),
+            scrim = Color.Black.copy(alpha = 0.25f),
             textShadow = Shadow(Color.Black.copy(alpha = 0.45f), blurRadius = 8f),
         )
     }

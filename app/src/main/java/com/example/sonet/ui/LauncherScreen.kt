@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -46,8 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.LocalPinnableContainer
@@ -491,19 +487,6 @@ fun LauncherScreen(
                 }
 
             }
-
-            // Fade list text out under the status bar so it doesn't collide with status icons.
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(statusBarPadding.calculateTopPadding() + 24.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            0f to contrast.scrim.copy(alpha = 0.6f),
-                            1f to Color.Transparent,
-                        )
-                    )
-            )
 
             Column(
                 modifier = Modifier

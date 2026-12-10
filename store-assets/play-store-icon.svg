@@ -1,0 +1,28 @@
+<!--
+  Sonet Google Play icon source (512x512). Same mark, colours and shading as the app's adaptive
+  icon (app/src/main/res/drawable/ic_launcher_foreground.xml). Full-bleed square: Google Play
+  applies its own rounded-corner mask and shadow, so neither is drawn here.
+  Render to play-store-icon-512.png (see README.md in this folder).
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="upperRim" gradientUnits="userSpaceOnUse" cx="37.74" cy="11.21" r="16">
+      <stop offset="0.52" stop-color="#290D4B" stop-opacity="0"/>
+      <stop offset="1" stop-color="#290D4B" stop-opacity="0.1"/>
+    </radialGradient>
+    <linearGradient id="upperFold" gradientUnits="userSpaceOnUse" x1="32" y1="24.69" x2="32" y2="32.29">
+      <stop offset="0" stop-color="#10061E" stop-opacity="0"/>
+      <stop offset="1" stop-color="#10061E" stop-opacity="0.1"/>
+    </linearGradient>
+    <radialGradient id="lowerShade" gradientUnits="userSpaceOnUse" cx="35.21" cy="30.99" r="18.7">
+      <stop offset="0" stop-color="#10061E" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#10061E" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" fill="#290D4B"/>
+  <path d="M42.9495 31.0674L38.565 11.7899C38.3749 10.954 37.2971 10.7164 36.7726 11.3946L21.4236 31.2432C21.053 31.7224 20.9162 32.3421 21.0505 32.9326L25.435 52.2101C25.6251 53.046 26.7029 53.2836 27.2274 52.6054L42.5764 32.7568C42.947 32.2776 43.0838 31.6579 42.9495 31.0674Z" fill="#D543D8"/>
+  <path d="M42.9495 31.0674L38.565 11.7899C38.3749 10.954 37.2971 10.7164 36.7726 11.3946L21.4236 31.2432C21.053 31.7224 20.9162 32.3421 21.0505 32.9326L25.435 52.2101C25.6251 53.046 26.7029 53.2836 27.2274 52.6054L42.5764 32.7568C42.947 32.2776 43.0838 31.6579 42.9495 31.0674Z" fill="url(#upperRim)"/>
+  <path d="M42.9495 31.0674L38.565 11.7899C38.3749 10.954 37.2971 10.7164 36.7726 11.3946L21.4236 31.2432C21.053 31.7224 20.9162 32.3421 21.0505 32.9326L25.435 52.2101C25.6251 53.046 26.7029 53.2836 27.2274 52.6054L42.5764 32.7568C42.947 32.2776 43.0838 31.6579 42.9495 31.0674Z" fill="url(#upperFold)"/>
+  <path d="M42.9499 31.0674C40.5 29.5 36.5151 31.0674 32.5075 32C28.5 32.9326 23 34 21.4262 31.2432C21.0556 31.7224 20.9162 32.3421 21.0505 32.9326L25.4351 52.2101C25.6252 53.046 26.703 53.2836 27.2275 52.6054L42.5768 32.7568C42.9474 32.2776 43.0842 31.658 42.9499 31.0674Z" fill="#8343D3"/>
+  <path d="M42.9499 31.0674C40.5 29.5 36.5151 31.0674 32.5075 32C28.5 32.9326 23 34 21.4262 31.2432C21.0556 31.7224 20.9162 32.3421 21.0505 32.9326L25.4351 52.2101C25.6252 53.046 26.703 53.2836 27.2275 52.6054L42.5768 32.7568C42.9474 32.2776 43.0842 31.658 42.9499 31.0674Z" fill="url(#lowerShade)"/>
+</svg>
