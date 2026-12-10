@@ -1,6 +1,20 @@
 package com.example.sonet.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -34,7 +48,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.window.Dialog
 import com.example.sonet.R
 import com.example.sonet.data.AppEntry
 
@@ -48,19 +61,51 @@ private fun folderPopupColor(): Color = with(MaterialTheme.colorScheme) {
 }
 
 private const val FolderTint = 0.45f
+private const val ScrimAlpha = 0.5f
 
-/** A group opened as a popup over the home screen. [row] draws each app. */
+/**
+ * A group opened as a popup over the home screen. [row] draws each app.
+ *
+ * Drawn inside the home screen's own window rather than as a dialog, so an app dragged out of
+ * it can carry on into the main list in the same gesture. [hidden] fades it out (while such a
+ * drag is under way) but keeps it composed, since the row being dragged owns the gesture.
+ * [onBounds] reports where the panel is on screen.
+ */
 @Composable
 fun FolderPopup(
     title: String,
     apps: List<AppEntry>,
     onDismiss: () -> Unit,
+    hidden: Boolean = false,
+    onBounds: (Rect) -> Unit = {},
     row: @Composable (AppEntry) -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    var panel by remember { mutableStateOf(Rect.Zero) }
+    val appear = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, tween(durationMillis = 160)) }
+    val visible by animateFloatAsState(if (hidden) 0f else 1f, tween(durationMillis = 150), label = "folder")
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = appear.value * visible }
+            .background(Color.Black.copy(alpha = ScrimAlpha))
+            // Taps outside the panel close it; the panel itself sits on top and blocks the list.
+            .pointerInput(Unit) { detectTapGestures { if (it !in panel) onDismiss() } },
+        contentAlignment = Alignment.Center,
+    ) {
         Surface(
             shape = RoundedCornerShape(28.dp),
             color = folderPopupColor(),
+            modifier = Modifier
+                .padding(horizontal = 44.dp)
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val scale = 0.92f + 0.08f * appear.value
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .onGloballyPositioned { panel = it.boundsInRoot(); onBounds(panel) },
         ) {
             Column(Modifier.padding(vertical = 20.dp)) {
                 Text(

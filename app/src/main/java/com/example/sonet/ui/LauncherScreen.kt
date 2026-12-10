@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -84,6 +85,8 @@ import kotlin.math.roundToInt
 private val FabAreaHeight = 176.dp // keeps the last rows clear of the floating buttons
 private val DragIconSize = 48.dp
 private val AutoScrollEdge = 96.dp
+// How far past a folder popup's edge an app must be dragged to leave the folder.
+private val DragOutMargin = 24.dp
 private val FoldersGap = 24.dp
 // Long-press menu text: the size of list titles in the system Settings app. In sp, so it
 // follows the system font size.
@@ -196,6 +199,29 @@ fun LauncherScreen(
             is DropTarget.NewSection ->
                 commitSections(sections.main.withNewSection(app, target.beforeDividerId, UUID.randomUUID().toString()))
             null -> Unit
+        }
+    }
+
+    /**
+     * An app dragged out of folder [groupId] and dropped: the same as dropping a main-list
+     * app, except that it leaves the folder. Dropped on nothing in particular, it just
+     * leaves the folder. The new sections are saved before the app leaves the folder, so it
+     * appears straight in its new place.
+     */
+    fun onDropFromFolder(app: AppEntry, groupId: String, target: DropTarget?) {
+        when (target) {
+            is DropTarget.App -> sections.mainApps.firstOrNull { it.key == target.key }
+                ?.let { nameDialog = NameDialog.Create(listOf(app, it)) }
+            is DropTarget.Group -> if (target.id != groupId) actions.addToGroup(target.id, app)
+            is DropTarget.Section -> {
+                commitSections(sections.main.withAppIn(app, target.dividerId))
+                actions.removeFromGroup(app)
+            }
+            is DropTarget.NewSection -> {
+                commitSections(sections.main.withNewSection(app, target.beforeDividerId, UUID.randomUUID().toString()))
+                actions.removeFromGroup(app)
+            }
+            null -> actions.removeFromGroup(app)
         }
     }
 
@@ -509,6 +535,17 @@ fun LauncherScreen(
                 }
             }
 
+            // Drawn in this window (not as a dialog), so an app can be dragged out of it
+            // straight into the list.
+            FolderPopupHost(
+                sections = sections,
+                openFolder = openFolder,
+                onClose = { openFolder = null },
+                actions = actions,
+                drag = drag,
+                onDropOut = ::onDropFromFolder,
+            )
+
             // The icon following the finger while dragging.
             val dragged = drag.dragging
             if (dragged != null && drag.moved) {
@@ -519,13 +556,6 @@ fun LauncherScreen(
             }
         }
     }
-
-    FolderPopupHost(
-        sections = sections,
-        openFolder = openFolder,
-        onClose = { openFolder = null },
-        actions = actions,
-    )
 
     when (val dialog = nameDialog) {
         is NameDialog.Create -> GroupNameDialog(
@@ -551,9 +581,12 @@ private fun FolderPopupHost(
     openFolder: String?,
     onClose: () -> Unit,
     actions: LauncherActions,
+    drag: DragState,
+    onDropOut: (app: AppEntry, groupId: String, target: DropTarget?) -> Unit,
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
     val isHidden = openFolder == HIDDEN_APPS
     val group = openFolder?.takeUnless { isHidden }?.let(sections::group)
     val apps = if (isHidden) sections.hidden else group?.apps.orEmpty()
@@ -565,25 +598,91 @@ private fun FolderPopupHost(
 
     var openMenu by remember(openFolder) { mutableStateOf<String?>(null) }
     var fingerDown by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf(Rect.Zero) }
+    // Where the held app was pressed, and whether it has been dragged out of the panel.
+    var pressedAt by remember { mutableStateOf(Offset.Zero) }
+    var draggedOut by remember(openFolder) { mutableStateOf(false) }
+    // The app being held, where the finger is, and whether it has moved far enough to count
+    // as a drag: shown straight away, before the app leaves the panel.
+    var heldApp by remember(openFolder) { mutableStateOf<AppEntry?>(null) }
+    var fingerAt by remember { mutableStateOf(Offset.Zero) }
+    var movedInside by remember(openFolder) { mutableStateOf(false) }
+    val menuCloseDistance = with(density) { 16.dp.toPx() }
+    val outMargin = with(density) { DragOutMargin.toPx() }
     FolderPopup(
         title = if (isHidden) stringResource(R.string.hidden_apps) else group!!.group.name,
         apps = apps,
         onDismiss = onClose,
+        hidden = draggedOut,
+        onBounds = { panel = it },
     ) { app ->
         CompositionLocalProvider(LocalMenuFingerDown provides fingerDown) {
             ListRow(
                 title = app.label,
                 style = surfaceRowStyle(),
                 onClick = { onClose(); launchApp(context, app) },
-                gestures = Modifier.longPress(
-                    key = app.key,
-                    onLongPress = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        fingerDown = true
-                        openMenu = app.key
-                    },
-                    onEnd = { fingerDown = false },
-                ),
+                gestures = if (group == null) {
+                    Modifier.longPress(
+                        key = app.key,
+                        onLongPress = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            fingerDown = true
+                            openMenu = app.key
+                        },
+                        onEnd = { fingerDown = false },
+                    )
+                } else {
+                    // Hold for the menu; drag clearly out of the panel to take the app out of
+                    // the folder. The panel then fades away and the drag carries on in the
+                    // main list, dropping just as a main-list app would.
+                    Modifier.longPressDrag(
+                        key = app.key,
+                        onLongPress = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            fingerDown = true
+                            openMenu = app.key
+                            pressedAt = it
+                            fingerAt = it
+                            heldApp = app
+                            movedInside = false
+                        },
+                        onDrag = {
+                            fingerAt = it
+                            if (!draggedOut) {
+                                if (!movedInside && (it - pressedAt).getDistance() > menuCloseDistance) {
+                                    movedInside = true
+                                    if (openMenu == app.key) openMenu = null
+                                }
+                                if (!panel.inflate(outMargin).contains(it)) {
+                                    draggedOut = true
+                                    openMenu = null
+                                    haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                                    drag.start(app, pressedAt, section = null)
+                                }
+                            }
+                            if (draggedOut) drag.move(it)
+                        },
+                        onRelease = {
+                            fingerDown = false
+                            heldApp = null
+                            movedInside = false
+                            if (draggedOut) {
+                                val dropped = drag.finish()
+                                draggedOut = false
+                                onClose()
+                                dropped?.let { (dropped, target) -> onDropOut(dropped, group.group.id, target) }
+                            }
+                        },
+                        onCancel = {
+                            fingerDown = false
+                            heldApp = null
+                            movedInside = false
+                            if (draggedOut) drag.cancel()
+                            draggedOut = false
+                            if (openMenu == app.key) openMenu = null
+                        },
+                    )
+                },
                 menuOpen = openMenu == app.key,
                 onDismissMenu = { openMenu = null },
                 menu = {
@@ -596,8 +695,21 @@ private fun FolderPopupHost(
                     AppInfoAndUninstall(app) { openMenu = null }
                 },
                 leading = { AppIcon(app) },
+                // Like the main list: highlighted while held, faded once it's being dragged.
+                highlighted = heldApp?.key == app.key && !movedInside,
+                dimmed = heldApp?.key == app.key && movedInside,
                 horizontalPadding = 16.dp,
             )
+        }
+    }
+
+    // The held app's icon follows the finger inside the panel too. Once it's dragged out,
+    // the main list's drag takes over drawing it.
+    val held = heldApp
+    if (held != null && movedInside && !draggedOut) {
+        val half = with(density) { (DragIconSize / 2).toPx() }
+        Box(Modifier.offset { IntOffset((fingerAt.x - half).roundToInt(), (fingerAt.y - half * 2.5f).roundToInt()) }) {
+            CompositionLocalProvider(LocalIconTint provides surfaceRowStyle().text) { AppIcon(held, DragIconSize) }
         }
     }
 }

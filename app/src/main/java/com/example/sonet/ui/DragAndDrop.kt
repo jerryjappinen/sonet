@@ -201,7 +201,8 @@ fun Modifier.longPress(key: Any, onLongPress: () -> Unit, onEnd: () -> Unit): Mo
  * Long press then (optionally) drag. [onLongPress] fires when the press is recognised and
  * [onDrag] for each move, both with root coordinates; [onRelease] or [onCancel] ends it.
  * All events after the long press are consumed, so a plain tap handler on the same row
- * (placed *before* this modifier) doesn't fire on release.
+ * (placed *before* this modifier) doesn't fire on release. A touch the system cancels ends in
+ * [onCancel], not [onRelease], so it never drops anything.
  */
 @Composable
 fun Modifier.longPressDrag(
@@ -229,11 +230,14 @@ fun Modifier.longPressDrag(
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == longPress.id } ?: break
-                        event.changes.forEach { it.consume() }
                         if (change.changedToUpIgnoreConsumed()) {
-                            released = true
+                            // When the system cancels the touch, Compose sends a synthetic "up"
+                            // that is already consumed. Only a real lift of the finger is a drop.
+                            released = !change.isConsumed
+                            event.changes.forEach { it.consume() }
                             break
                         }
+                        event.changes.forEach { it.consume() }
                         currentOnDrag(holder.toRoot(change.position))
                     }
                 } finally {
