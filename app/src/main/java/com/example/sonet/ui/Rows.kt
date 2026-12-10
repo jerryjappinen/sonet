@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.PopupProperties
 import com.example.sonet.data.AppEntry
 import com.example.sonet.data.AppRepository
 
@@ -119,14 +120,34 @@ fun ListRow(
                 modifier = Modifier.weight(1f, fill = false),
             )
         }
-        DropdownMenu(
-            expanded = menuOpen,
-            onDismissRequest = onDismissMenu,
-            shape = RoundedCornerShape(16.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            content = menu,
-        )
+        LongPressMenu(expanded = menuOpen, onDismiss = onDismissMenu, content = menu)
     }
+}
+
+/**
+ * True while the finger that opened a long-press menu is still down. The menu opens as soon
+ * as the press is recognised, but mustn't take focus until the finger lifts: a focusable
+ * popup window appearing mid-gesture stops touch events reaching the main window (and has
+ * led to an ANR). Once the finger is up the menu becomes focusable, so Back and taps
+ * outside close it as usual.
+ */
+val LocalMenuFingerDown = compositionLocalOf { false }
+
+/** The long-press menu used throughout: rows, dividers and empty space. */
+@Composable
+fun LongPressMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(16.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        properties = PopupProperties(focusable = !LocalMenuFingerDown.current),
+        content = content,
+    )
 }
 
 /** Slightly taller than the gap before the folders, so sections read as clearly separate. */
@@ -191,13 +212,7 @@ fun DividerRow(
         contentAlignment = Alignment.Center,
     ) {
         if (active || menuOpen) SectionLine()
-        DropdownMenu(
-            expanded = menuOpen,
-            onDismissRequest = onDismissMenu,
-            shape = RoundedCornerShape(16.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            content = menu,
-        )
+        LongPressMenu(expanded = menuOpen, onDismiss = onDismissMenu, content = menu)
     }
 }
 

@@ -37,10 +37,23 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.window.Dialog
 import com.example.sonet.R
 import com.example.sonet.data.AppEntry
 import com.example.sonet.data.GroupSection
+
+/**
+ * Folder popup background: the theme's neutral surface tinted towards its secondary container
+ * (the folder icon colour), so it carries the Material You palette a little more strongly.
+ */
+@Composable
+private fun folderPopupColor(): Color = with(MaterialTheme.colorScheme) {
+    lerp(surfaceContainerHigh, secondaryContainer, FolderTint)
+}
+
+private const val FolderTint = 0.45f
 
 /** A group opened as a popup over the home screen. [row] draws each app. */
 @Composable
@@ -53,7 +66,7 @@ fun FolderPopup(
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = folderPopupColor(),
         ) {
             Column(Modifier.padding(vertical = 20.dp)) {
                 Text(
