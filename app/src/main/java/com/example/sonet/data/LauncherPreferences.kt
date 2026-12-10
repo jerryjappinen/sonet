@@ -35,7 +35,27 @@ class LauncherPreferencesStore(context: Context) {
         _appListStyle.value = style
     }
 
+    /** Whether the tint over the wallpaper is stronger than usual, for busy or bright wallpapers. */
+    private val _strongOverlay = MutableStateFlow(prefs.getBoolean(KEY_STRONG_OVERLAY, false))
+    val strongOverlay: StateFlow<Boolean> = _strongOverlay.asStateFlow()
+
+    fun setStrongOverlay(strong: Boolean) {
+        prefs.edit { putBoolean(KEY_STRONG_OVERLAY, strong) }
+        _strongOverlay.value = strong
+    }
+
+    /** Whether the status bar is hidden on the home screen (a swipe from the top edge still shows it). */
+    private val _hideStatusBar = MutableStateFlow(prefs.getBoolean(KEY_HIDE_STATUS_BAR, false))
+    val hideStatusBar: StateFlow<Boolean> = _hideStatusBar.asStateFlow()
+
+    fun setHideStatusBar(hide: Boolean) {
+        prefs.edit { putBoolean(KEY_HIDE_STATUS_BAR, hide) }
+        _hideStatusBar.value = hide
+    }
+
     private companion object {
+        const val KEY_HIDE_STATUS_BAR = "hide_status_bar"
         const val KEY_APP_LIST_STYLE = "app_list_style"
+        const val KEY_STRONG_OVERLAY = "strong_overlay"
     }
 }

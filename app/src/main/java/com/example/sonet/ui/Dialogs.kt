@@ -46,6 +46,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
@@ -180,21 +183,38 @@ fun GroupNameDialog(
 fun LauncherPreferencesDialog(
     appListStyle: AppListStyle,
     onAppListStyleChange: (AppListStyle) -> Unit,
+    strongOverlay: Boolean,
+    onStrongOverlayChange: (Boolean) -> Unit,
+    hideStatusBar: Boolean,
+    onHideStatusBarChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.launcher_preferences)) },
         text = {
-            // App list style, the only preference so far.
-            Column(Modifier.selectableGroup()) {
-                AppListStyle.entries.forEach { style ->
-                    RadioRow(
-                        label = stringResource(style.label),
-                        selected = style == appListStyle,
-                        onClick = { onAppListStyleChange(style) },
-                    )
+            Column {
+                // App list style.
+                Column(Modifier.selectableGroup()) {
+                    AppListStyle.entries.forEach { style ->
+                        RadioRow(
+                            label = stringResource(style.label),
+                            selected = style == appListStyle,
+                            onClick = { onAppListStyleChange(style) },
+                        )
+                    }
                 }
+                Spacer(Modifier.height(16.dp))
+                SwitchRow(
+                    label = stringResource(R.string.strong_overlay),
+                    checked = strongOverlay,
+                    onCheckedChange = onStrongOverlayChange,
+                )
+                SwitchRow(
+                    label = stringResource(R.string.hide_status_bar),
+                    checked = hideStatusBar,
+                    onCheckedChange = onHideStatusBarChange,
+                )
             }
         },
         confirmButton = {
@@ -209,6 +229,23 @@ private val AppListStyle.label: Int
         AppListStyle.Left -> R.string.app_list_style_left
         AppListStyle.Centered -> R.string.app_list_style_centered
     }
+
+/** A label with a switch at the end; the whole row is the touch target. */
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(value = checked, onValueChange = onCheckedChange, role = Role.Switch),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(16.dp))
+        // The row handles the toggle, so the switch itself doesn't need to.
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
 
 /** A radio button with its label; the whole row is the touch target. */
 @Composable

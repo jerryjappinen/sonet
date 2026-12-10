@@ -50,6 +50,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val widgets: StateFlow<List<PlacedWidget>> = widgetStore.widgets
 
     val appListStyle: StateFlow<AppListStyle> = preferencesStore.appListStyle
+    val strongOverlay: StateFlow<Boolean> = preferencesStore.strongOverlay
+    val hideStatusBar: StateFlow<Boolean> = preferencesStore.hideStatusBar
 
     private val apps: StateFlow<InstalledApps?> = repository.changes()
         .conflate()
@@ -97,6 +99,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     override fun removeFromGroup(app: AppEntry) = groupStore.removeMember(app.key)
 
     override fun setAppListStyle(style: AppListStyle) = preferencesStore.setAppListStyle(style)
+
+    override fun setStrongOverlay(strong: Boolean) = preferencesStore.setStrongOverlay(strong)
+
+    override fun setHideStatusBar(hide: Boolean) = preferencesStore.setHideStatusBar(hide)
 
     /**
      * A widget that has been bound (and set up, if it asked to be): it goes first in [slot],

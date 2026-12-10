@@ -11,7 +11,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.sonet.data.WidgetSlot
 import com.example.sonet.ui.LauncherScreen
@@ -52,10 +56,15 @@ class MainActivity : ComponentActivity() {
             SonetTheme {
                 val sections by viewModel.sections.collectAsStateWithLifecycle()
                 val appListStyle by viewModel.appListStyle.collectAsStateWithLifecycle()
+                val strongOverlay by viewModel.strongOverlay.collectAsStateWithLifecycle()
+                val hideStatusBar by viewModel.hideStatusBar.collectAsStateWithLifecycle()
+                LaunchedEffect(hideStatusBar) { applyStatusBarVisibility() }
                 val widgets by viewModel.widgets.collectAsStateWithLifecycle()
                 LauncherScreen(
                     sections = sections,
                     appListStyle = appListStyle,
+                    strongOverlay = strongOverlay,
+                    hideStatusBar = hideStatusBar,
                     widgets = widgets,
                     widgetHost = viewModel.widgetHost,
                     onAddWidget = ::addWidget,
@@ -122,6 +131,26 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
         outState.putInt(PENDING_WIDGET, pendingWidgetId)
         outState.putString(PENDING_WIDGET_SLOT, pendingWidgetSlot)
+    }
+
+    /**
+     * Hides the status bar on the home screen if the user chose to ("Hide status bar"). A
+     * swipe from the top edge still shows it for a moment, and the shade still opens as usual.
+     */
+    private fun applyStatusBarVisibility() {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (viewModel.hideStatusBar.value) {
+            controller.hide(WindowInsetsCompat.Type.statusBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.statusBars())
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Coming back from an app, the bar may have been shown again.
+        applyStatusBarVisibility()
     }
 
     override fun onStart() {

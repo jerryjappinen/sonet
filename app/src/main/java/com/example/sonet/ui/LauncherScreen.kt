@@ -13,7 +13,8 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Spacer
@@ -42,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlin.math.abs
@@ -118,6 +120,8 @@ private val ListTopGap = 48.dp
 // On wide screens (tablets, landscape, foldables) the list stays this wide, centered.
 private val MaxListWidth = 600.dp
 private val DropLineHeight = 2.dp
+// The round buttons sit this much nearer the bottom right corner than the list's side margin.
+private val FabNudge = 8.dp
 
 /** Everything the home screen can change. Implemented by the ViewModel. */
 /** [openFolder] value for the list of hidden apps; group ids are UUIDs, so it can't clash. */
@@ -134,6 +138,8 @@ interface LauncherActions {
     /** Saves the main list's sections as given, e.g. after dragging an app or a divider. */
     fun saveSections(main: List<MainSection>)
     fun setAppListStyle(style: AppListStyle)
+    fun setStrongOverlay(strong: Boolean)
+    fun setHideStatusBar(hide: Boolean)
     /** Saves the widgets as given, e.g. after one moved. */
     fun saveWidgets(widgets: List<PlacedWidget>)
     fun removeWidget(id: Int)
@@ -144,11 +150,16 @@ private sealed interface NameDialog {
     data class Rename(val groupId: String, val currentName: String) : NameDialog
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LauncherScreen(
     sections: AppSections,
     // Chosen in Launcher preferences: whether rows show icons and how they're aligned.
     appListStyle: AppListStyle,
+    // Chosen in Launcher preferences: a stronger tint over the wallpaper.
+    strongOverlay: Boolean,
+    // Chosen in Launcher preferences: no status bar on the home screen (the activity hides it).
+    hideStatusBar: Boolean,
     widgets: List<PlacedWidget>,
     widgetHost: WidgetHost,
     // Binds and places a widget picked in the widget picker; the activity runs that flow.
@@ -371,11 +382,14 @@ fun LauncherScreen(
         }
     }
 
-    val statusBarPadding = WindowInsets.statusBars.asPaddingValues()
+    // Room for the status bar even while it's hidden, so the list doesn't jump when it shows.
+    val statusBarPadding = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues()
     val sideInset = ((with(density) { screenWidth.toDp() } - MaxListWidth) / 2).coerceAtLeast(0.dp)
     val navBarPadding = WindowInsets.navigationBars.asPaddingValues()
 
-    // Light scrim over the wallpaper so the list stays readable on busy images.
+    // Light scrim over the wallpaper so the list stays readable on busy images; stronger if
+    // the user asked for it. Fades between the two when the setting changes.
+    val scrim by animateColorAsState(if (strongOverlay) contrast.strongScrim else contrast.scrim, label = "scrim")
     CompositionLocalProvider(
         LocalMenuFingerDown provides fingerDown,
         LocalAppListStyle provides appListStyle,
@@ -394,7 +408,7 @@ fun LauncherScreen(
                         if (!frame.inflate(with(density) { 32.dp.toPx() }).contains(down.position)) resizingWidget = null
                     }
                 }
-                .background(contrast.scrim)
+                .background(scrim)
         ) {
             LazyColumn(
                 state = listState,
@@ -492,8 +506,10 @@ fun LauncherScreen(
                                 .zIndex(if (widgetDragId == widget.id) 1f else 0f)
                                 .tracked(itemBounds, WidgetBoundsKeys.widget(widget.id)) {
                                     if (widgetDragId == widget.id) draggedWidgetTop = it.top
-                                }
-                                .occupies(occupied, menuKey),
+                                },
+                            // Only the widget counts as occupied: beside a narrow widget is empty
+                            // space, where a long press opens the home screen menu.
+                            widgetModifier = Modifier.occupies(occupied, menuKey),
                         )
                     }
                 }
@@ -707,7 +723,7 @@ fun LauncherScreen(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
-                    .padding(end = RowHorizontalPadding, bottom = 24.dp),
+                    .padding(end = RowHorizontalPadding - FabNudge, bottom = 24.dp - FabNudge),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 horizontalAlignment = Alignment.End,
             ) {
@@ -781,6 +797,10 @@ fun LauncherScreen(
         LauncherPreferencesDialog(
             appListStyle = appListStyle,
             onAppListStyleChange = actions::setAppListStyle,
+            strongOverlay = strongOverlay,
+            onStrongOverlayChange = actions::setStrongOverlay,
+            hideStatusBar = hideStatusBar,
+            onHideStatusBarChange = actions::setHideStatusBar,
             onDismiss = { showPreferences = false },
         )
     }

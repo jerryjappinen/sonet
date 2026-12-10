@@ -211,6 +211,8 @@ fun WidgetRow(
     onResize: (width: Float?, height: Float?) -> Unit,
     onFrameBounds: (Rect) -> Unit,
     modifier: Modifier = Modifier,
+    // For the widget itself, not the whole row: the row is full width, the widget may not be.
+    widgetModifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -253,7 +255,7 @@ fun WidgetRow(
         val widths = widgetWidthRange(info, available)
         val width = (dragWidth ?: widget.width?.dp ?: available).coerceIn(widths.start, widths.endInclusive)
         Box(
-            Modifier
+            widgetModifier
                 .width(width)
                 .onGloballyPositioned { onFrameBounds(it.boundsInRoot()) }
                 // The resize frame, just outside the widget's edge.
