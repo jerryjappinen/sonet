@@ -1,0 +1,9 @@
+# Who reviews what. With a single maintainer, a Code Owner review isn't required (GitHub
+# doesn't allow approving your own pull request); see RELEASE_SETUP.md. Listed separately so
+# these stay with the owner if more owners are added for app code.
+*                                   @jerryjappinen
+/.github/                           @jerryjappinen
+/app/src/main/AndroidManifest.xml   @jerryjappinen
+/app/build.gradle.kts               @jerryjappinen
+/gradle/                            @jerryjappinen
+/scripts/                           @jerryjappinen

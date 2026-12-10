@@ -1,0 +1,60 @@
+# An AI security review of each pull request by Claude, which comments on the pull request
+# with anything it finds. Optional: it only runs once the ANTHROPIC_API_KEY secret is set
+# (and it's billed to that key). Pull requests from forks never get the key, so they're
+# reviewed only once a maintainer has checked them out; see RELEASE_SETUP.md.
+name: Security review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Claude security review
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - name: Check that the review is set up
+        if: env.ANTHROPIC_API_KEY == ''
+        run: |
+          echo "::notice::Skipped: the ANTHROPIC_API_KEY secret isn't set (or this pull request is from a fork)."
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.ANTHROPIC_API_KEY != ''
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The review instructions come from the base branch, so a pull request can't rewrite
+      # what the reviewer is told to look for.
+      - name: Get the review instructions
+        if: env.ANTHROPIC_API_KEY != ''
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git show "$BASE_SHA:.github/security-review/instructions.txt" > "$RUNNER_TEMP/instructions.txt" 2>/dev/null \
+            || cp .github/security-review/instructions.txt "$RUNNER_TEMP/instructions.txt"
+
+      - uses: anthropics/claude-code-security-review@0c6a49f1fa56a1d472575da86a94dbc1edb78eda # main, 2026-02-11
+        if: env.ANTHROPIC_API_KEY != ''
+        with:
+          claude-api-key: ${{ env.ANTHROPIC_API_KEY }}
+          # The action's own default is an older model. Override with a repository variable.
+          claude-model: ${{ vars.SECURITY_REVIEW_MODEL || 'claude-opus-5-5' }}
+          comment-pr: true
+          upload-results: true
+          exclude-directories: store-assets
+          custom-security-scan-instructions: ${{ runner.temp }}/instructions.txt
