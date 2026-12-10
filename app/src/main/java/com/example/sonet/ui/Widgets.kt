@@ -179,6 +179,8 @@ fun applyWidgetDrop(widgets: List<PlacedWidget>, draggedId: Int, drop: WidgetDro
 object WidgetBoundsKeys {
     const val START_GAP = "start-gap"
     const val LIST_END = "list-end"
+    /** Just below the last app or folder, above any widgets at the bottom. */
+    const val CONTENT_END = "content-end"
     fun widget(id: Int) = "widget:$id"
     fun divider(id: String) = "divider:$id"
 

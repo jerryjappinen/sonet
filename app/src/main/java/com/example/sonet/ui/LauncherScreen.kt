@@ -233,10 +233,14 @@ fun LauncherScreen(
     // list keeps the rows that were showing in place, and the new widget lands above them.)
     var knownWidgets by remember { mutableStateOf(widgets.mapTo(HashSet()) { it.id }) }
     LaunchedEffect(widgets) {
-        // Added above a divider, it lands where the divider was, already in view.
-        val added = widgets.any { it.id !in knownWidgets && it.slot == WidgetSlot.TOP }
+        // A new widget at the top or bottom of the list: show it. Added above a divider, it
+        // lands where the divider was, already in view.
+        val added = widgets.filter { it.id !in knownWidgets }.map { it.slot }
         knownWidgets = widgets.mapTo(HashSet()) { it.id }
-        if (added) listState.animateScrollToItem(0)
+        when {
+            WidgetSlot.TOP in added -> listState.animateScrollToItem(0)
+            WidgetSlot.BOTTOM in added -> listState.animateScrollToItem(listState.layoutInfo.totalItemsCount - 1)
+        }
     }
 
     val swipeDown = remember(listState) {
@@ -412,6 +416,14 @@ fun LauncherScreen(
                 }
                 .background(scrim)
         ) {
+            // Where a widget added from a long press on empty space at [y] goes: at the bottom if
+            // that's below the last app or folder, otherwise at the top. If the end of the apps is
+            // scrolled out of view, whether the list's end is on screen tells which side it's on.
+            fun emptySpaceWidgetSlot(y: Float): String {
+                val contentEnd = itemBounds[WidgetBoundsKeys.CONTENT_END]?.top
+                val below = if (contentEnd != null) y >= contentEnd else itemBounds[WidgetBoundsKeys.LIST_END] != null
+                return if (below) WidgetSlot.BOTTOM else WidgetSlot.TOP
+            }
             // The home screen menu, from a long press on empty space or between sections: the
             // same either way, except where a new widget goes ([widgetSlot]).
             val homeMenu: @Composable ColumnScope.(widgetSlot: String, close: () -> Unit) -> Unit = { widgetSlot, close ->
@@ -706,6 +718,10 @@ fun LauncherScreen(
                     )
                 }
 
+                // Marks where the apps end: a long press below it adds widgets at the bottom.
+                item(key = WidgetBoundsKeys.CONTENT_END) {
+                    Box(Modifier.fillMaxWidth().height(0.dp).tracked(itemBounds, WidgetBoundsKeys.CONTENT_END))
+                }
                 widgetItems(WidgetSlot.BOTTOM)
                 // Marks the end of the list, where a widget dropped at the bottom goes.
                 item(key = WidgetBoundsKeys.LIST_END) {
@@ -735,11 +751,11 @@ fun LauncherScreen(
             }
 
             // Long press on empty space: the home screen menu, where the finger is. A new widget
-            // goes at the top.
+            // goes at the bottom if the press was below the apps, otherwise at the top.
             emptySpaceMenuAt?.let { at ->
                 Box(Modifier.offset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }) {
                     LongPressMenu(expanded = true, onDismiss = { emptySpaceMenuAt = null }) {
-                        homeMenu(WidgetSlot.TOP) { emptySpaceMenuAt = null }
+                        homeMenu(emptySpaceWidgetSlot(at.y)) { emptySpaceMenuAt = null }
                     }
                 }
             }

@@ -109,7 +109,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
      * e.g. the top of the list.
      */
     fun placeWidget(id: Int, slot: String) {
-        widgetStore.save(listOf(PlacedWidget(id, slot)) + widgetStore.widgets.value)
+        val widget = PlacedWidget(id, slot)
+        // At the bottom it goes last, at the very end of the list; elsewhere first in its place.
+        val all = widgetStore.widgets.value
+        widgetStore.save(if (slot == WidgetSlot.BOTTOM) all + widget else listOf(widget) + all)
     }
 
     /** A widget whose add was cancelled, or that's being removed: the system can forget it. */
