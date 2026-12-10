@@ -338,21 +338,24 @@ val LocalIconTint = compositionLocalOf { Color.Unspecified }
 @Composable
 fun FolderIcon(apps: List<AppEntry>) {
     val mini = (IconSize - 8.dp) / 2
+    // Same colour as the app icons around it (the row's text colour), on a faint wash of that
+    // colour, so the tile reads on any wallpaper.
+    val tint = LocalIconTint.current.takeOrElse { MaterialTheme.colorScheme.onSurface }
     Box(
         Modifier
             .size(IconSize)
             .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.secondaryContainer)
+            .background(tint.copy(alpha = FolderTileAlpha))
             .padding(3.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             apps.take(4).chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    CompositionLocalProvider(LocalIconTint provides MaterialTheme.colorScheme.onSecondaryContainer) {
-                        row.forEach { AppIcon(it, mini) }
-                    }
+                    row.forEach { AppIcon(it, mini) }
                 }
             }
         }
     }
 }
+
+private const val FolderTileAlpha = 0.18f
