@@ -20,7 +20,10 @@ val hasReleaseSigning = listOf(signingStoreFile, signingStorePassword, signingKe
 android {
     namespace = "com.lateralnord.sonetlauncher"
     compileSdk {
-        version = release(37)
+        // 37.1: Compose 1.13 needs it to compile. targetSdk stays at 37.
+        version = release(37) {
+            minorApiLevel = 1
+        }
     }
 
     defaultConfig {
