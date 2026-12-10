@@ -1,14 +1,11 @@
 package com.example.sonet.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,11 +23,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
@@ -42,7 +37,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.window.Dialog
 import com.example.sonet.R
 import com.example.sonet.data.AppEntry
-import com.example.sonet.data.GroupSection
 
 /**
  * Folder popup background: the theme's neutral surface tinted towards its secondary container
@@ -123,60 +117,4 @@ fun GroupNameDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
     )
-}
-
-/** Lets the user pick an existing group for an app, or start a new one. */
-@Composable
-fun GroupPickerDialog(
-    groups: List<GroupSection>,
-    onPick: (String) -> Unit,
-    onNewGroup: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.choose_group)) },
-        text = {
-            LazyColumn(Modifier.heightIn(max = 400.dp)) {
-                items(groups, key = { it.group.id }) { section ->
-                    PickerRow(onClick = { onPick(section.group.id) }) {
-                        FolderIcon(section.apps)
-                        Spacer(Modifier.width(16.dp))
-                        Text(section.group.name, style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
-                item(key = "new") {
-                    PickerRow(onClick = onNewGroup) {
-                        androidx.compose.material3.Icon(
-                            painter = painterResource(R.drawable.ic_add),
-                            contentDescription = null,
-                            modifier = Modifier.size(IconSize),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                        Spacer(Modifier.width(16.dp))
-                        Text(
-                            stringResource(R.string.new_group),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-        },
-    )
-}
-
-@Composable
-private fun PickerRow(onClick: () -> Unit, content: @Composable () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) { content() }
 }

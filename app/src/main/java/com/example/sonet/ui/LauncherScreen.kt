@@ -136,7 +136,6 @@ fun LauncherScreen(
     // Which main-list row ("app:<key>" / "group:<id>") has its long-press menu open.
     var openMenu by remember { mutableStateOf<String?>(null) }
     var nameDialog by remember { mutableStateOf<NameDialog?>(null) }
-    var groupPickerFor by remember { mutableStateOf<AppEntry?>(null) }
     var screenHeight by remember { mutableIntStateOf(0) }
     var screenWidth by remember { mutableIntStateOf(0) }
     // Where the long-press menu for empty space is open, if it is.
@@ -177,7 +176,6 @@ fun LauncherScreen(
         openFolder = null
         openMenu = null
         nameDialog = null
-        groupPickerFor = null
         drag.cancel()
         emptySpaceMenuAt = null
         scope.launch { listState.animateScrollToItem(0) }
@@ -527,18 +525,7 @@ fun LauncherScreen(
         openFolder = openFolder,
         onClose = { openFolder = null },
         actions = actions,
-        onPickGroup = { groupPickerFor = it },
     )
-
-    groupPickerFor?.let { app ->
-        val currentGroup = sections.groups.firstOrNull { s -> s.apps.any { it.key == app.key } }?.group?.id
-        GroupPickerDialog(
-            groups = sections.groups.filter { it.group.id != currentGroup },
-            onPick = { id -> groupPickerFor = null; actions.addToGroup(id, app) },
-            onNewGroup = { groupPickerFor = null; nameDialog = NameDialog.Create(listOf(app)) },
-            onDismiss = { groupPickerFor = null },
-        )
-    }
 
     when (val dialog = nameDialog) {
         is NameDialog.Create -> GroupNameDialog(
@@ -564,7 +551,6 @@ private fun FolderPopupHost(
     openFolder: String?,
     onClose: () -> Unit,
     actions: LauncherActions,
-    onPickGroup: (AppEntry) -> Unit,
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -604,7 +590,6 @@ private fun FolderPopupHost(
                     if (isHidden) {
                         MenuItem(R.string.unhide_app) { openMenu = null; actions.setHidden(app, false) }
                     } else {
-                        MenuItem(R.string.move_to_group) { openMenu = null; onPickGroup(app) }
                         MenuItem(R.string.remove_from_group) { openMenu = null; actions.removeFromGroup(app) }
                         MenuItem(R.string.hide_app) { openMenu = null; actions.setHidden(app, true) }
                     }
@@ -643,7 +628,13 @@ private fun RoundButton(iconRes: Int, description: String, onClick: () -> Unit) 
         shape = CircleShape,
         containerColor = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
+        // Small, soft shadow so the buttons lift slightly off the wallpaper.
+        elevation = FloatingActionButtonDefaults.elevation(
+            defaultElevation = 3.dp,
+            pressedElevation = 1.dp,
+            focusedElevation = 3.dp,
+            hoveredElevation = 4.dp,
+        ),
     ) {
         Icon(painterResource(iconRes), contentDescription = description)
     }
