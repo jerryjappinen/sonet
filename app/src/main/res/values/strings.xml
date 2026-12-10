@@ -7,6 +7,8 @@
     <string name="open_wallet">Open wallet</string>
     <string name="no_camera">No camera app found</string>
     <string name="no_wallet">No wallet app found</string>
+    <string name="could_not_open_app">Couldn\'t open %1$s</string>
+    <string name="could_not_open_settings">Couldn\'t open settings</string>
     <string name="new_group_title">Name group</string>
     <string name="rename_group_title">Rename group</string>
     <string name="group_name">Group name</string>

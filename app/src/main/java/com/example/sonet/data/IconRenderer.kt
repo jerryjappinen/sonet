@@ -80,12 +80,14 @@ object IconRenderer {
     private fun knockOutBackground(source: Bitmap): Bitmap {
         val w = source.width
         val pixels = IntArray(w * source.height).also { source.getPixels(it, 0, w, 0, 0, w, source.height) }
-        val background = pixels
-            .filter { it ushr 24 > 200 }
-            .groupingBy { it and 0xF0F0F0 } // coarse buckets, so gradients count as one color
-            .eachCount()
-            .maxByOrNull { it.value }?.key
-            ?: return silhouette(source)
+        // Coarse buckets (the top 4 bits of each channel), so gradients count as one color.
+        val counts = IntArray(4096)
+        for (color in pixels) {
+            if (color ushr 24 > 200) counts[(color shr 12 and 0xF00) or (color shr 8 and 0xF0) or (color shr 4 and 0xF)]++
+        }
+        val bucket = counts.indices.maxBy { counts[it] }
+        if (counts[bucket] == 0) return silhouette(source)
+        val background = (bucket and 0xF00 shl 12) or (bucket and 0xF0 shl 8) or (bucket and 0xF shl 4)
         return mapPixels(source) { color ->
             val alpha = color ushr 24
             val distance = maxOf(

@@ -430,8 +430,11 @@ fun canResizeHorizontally(info: AppWidgetProviderInfo): Boolean =
 private fun widgetWidthRange(info: AppWidgetProviderInfo, available: Dp): ClosedRange<Dp> {
     val density = LocalDensity.current
     val max = if (info.maxResizeWidth > 0) with(density) { info.maxResizeWidth.toDp() }.coerceAtMost(available) else available
+    // Not coerceIn: a widget can declare limits that contradict each other (or the screen), and
+    // that must not crash the home screen. The maximum wins.
     val min = with(density) { (if (info.minResizeWidth > 0) info.minResizeWidth else info.minWidth).toDp() }
-        .coerceIn(MinWidgetHeight, max)
+        .coerceAtLeast(MinWidgetHeight)
+        .coerceAtMost(max)
     return min..max
 }
 
@@ -452,8 +455,9 @@ private fun defaultWidgetHeight(info: AppWidgetProviderInfo): Dp {
 @Composable
 private fun widgetHeightRange(info: AppWidgetProviderInfo): ClosedRange<Dp> {
     val density = LocalDensity.current
+    // Within Sonet's own limits even if the widget asks for more, so the range is never empty.
     val min = with(density) { (if (info.minResizeHeight > 0) info.minResizeHeight else info.minHeight).toDp() }
-        .coerceAtLeast(MinWidgetHeight)
+        .coerceIn(MinWidgetHeight, MaxWidgetHeight)
     val declaredMax = if (info.maxResizeHeight > 0) with(density) { info.maxResizeHeight.toDp() } else MaxWidgetHeight
     val max = declaredMax.coerceIn(min, MaxWidgetHeight)
     return min..max

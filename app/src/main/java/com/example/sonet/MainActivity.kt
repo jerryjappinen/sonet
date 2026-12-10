@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -86,15 +87,21 @@ class MainActivity : ComponentActivity() {
         val id = viewModel.widgetHost.host.allocateAppWidgetId()
         pendingWidgetId = id
         pendingWidgetSlot = slot
-        if (viewModel.widgetHost.manager.bindAppWidgetIdIfAllowed(id, info.profile, info.provider, null)) {
-            configureOrPlaceWidget()
-        } else {
-            bindWidget.launch(
-                Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
-                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
-                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, info.profile)
-            )
+        // The widget's app may have been removed or disabled since the picker listed it.
+        runCatching {
+            if (viewModel.widgetHost.manager.bindAppWidgetIdIfAllowed(id, info.profile, info.provider, null)) {
+                configureOrPlaceWidget()
+            } else {
+                bindWidget.launch(
+                    Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+                        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, info.profile)
+                )
+            }
+        }.onFailure {
+            Log.w("SonetWidgets", "Could not add ${info.provider}", it)
+            cancelPendingWidget()
         }
     }
 

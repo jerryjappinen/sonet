@@ -17,41 +17,55 @@ import com.example.sonet.data.AppEntry
 
 private const val TAG = "SonetSystemActions"
 
+/**
+ * Runs [start], which opens another app or a system screen. That can fail in many ways (the app
+ * was just uninstalled or disabled, a phone maker removed or locked a screen), and none of them
+ * may crash the home screen: the user sees [failure] instead.
+ */
+private inline fun startOrExplain(context: Context, failure: String, start: () -> Unit) {
+    try {
+        start()
+    } catch (e: RuntimeException) { // ActivityNotFoundException, SecurityException, ...
+        Log.w(TAG, failure, e)
+        Toast.makeText(context, failure, Toast.LENGTH_SHORT).show()
+    }
+}
+
+private fun couldNotOpen(context: Context, app: AppEntry) =
+    context.getString(R.string.could_not_open_app, app.label)
+
 fun launchApp(context: Context, app: AppEntry, sourceBounds: Rect? = null) {
-    runCatching {
+    startOrExplain(context, couldNotOpen(context, app)) {
         context.getSystemService(LauncherApps::class.java)
             .startMainActivity(app.component, app.user, sourceBounds, null)
-    }.onFailure { Log.w(TAG, "Could not launch ${app.key}", it) }
+    }
 }
 
 fun openAppInfo(context: Context, app: AppEntry) {
-    context.getSystemService(LauncherApps::class.java)
-        .startAppDetailsActivity(app.component, app.user, null, null)
+    startOrExplain(context, couldNotOpen(context, app)) {
+        context.getSystemService(LauncherApps::class.java)
+            .startAppDetailsActivity(app.component, app.user, null, null)
+    }
 }
 
 fun uninstallApp(context: Context, app: AppEntry) {
     val intent = Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.packageName, null))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    context.startActivity(intent)
+    startOrExplain(context, couldNotOpen(context, app)) { context.startActivity(intent) }
 }
 
 fun openCamera(context: Context) {
     val intent = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    try {
-        context.startActivity(intent)
-    } catch (_: ActivityNotFoundException) {
-        Toast.makeText(context, R.string.no_camera, Toast.LENGTH_SHORT).show()
-    }
+    startOrExplain(context, context.getString(R.string.no_camera)) { context.startActivity(intent) }
 }
 
 /** Opens the wallet app the launcher detected (see DefaultApps.WALLET_PACKAGES). */
 fun openWallet(context: Context, packageName: String) {
-    val launch = context.packageManager.getLaunchIntentForPackage(packageName)
-    if (launch != null) {
+    startOrExplain(context, context.getString(R.string.no_wallet)) {
+        val launch = context.packageManager.getLaunchIntentForPackage(packageName)
+            ?: throw ActivityNotFoundException(packageName)
         context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } else {
-        Toast.makeText(context, R.string.no_wallet, Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -105,13 +119,15 @@ fun openFontSizeSettings(context: Context) {
 // Not in the public SDK, but exported by Settings since Android 13.
 private const val ACTION_TEXT_READING_SETTINGS = "android.settings.TEXT_READING_SETTINGS"
 
+/** Opens the first of [intents] that works; if none does, says so. */
 private fun startFirstAvailable(context: Context, vararg intents: Intent) {
     for (intent in intents) {
         try {
             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
-        } catch (e: ActivityNotFoundException) {
-            Log.w(TAG, "No activity for ${intent.action}", e)
+        } catch (e: RuntimeException) { // missing, or not open to other apps on this phone
+            Log.w(TAG, "Could not open ${intent.action}", e)
         }
     }
+    Toast.makeText(context, R.string.could_not_open_settings, Toast.LENGTH_SHORT).show()
 }

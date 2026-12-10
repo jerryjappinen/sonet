@@ -326,6 +326,7 @@ fun LauncherScreen(
         val k = main.indexOfFirst { it.dividerId == id }
         if (k <= 0) return
         val combined = main[k - 1].apps + main[k].apps
+        if (combined.size < 2) return
         val y = drag.pointer.y
         var seenVisible = false
         var split = combined.size
