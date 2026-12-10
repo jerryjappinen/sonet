@@ -13,16 +13,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +25,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.role
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.layout.ContentScale
+import android.content.Context
+import android.os.Build
+import android.widget.RemoteViews
+import android.view.View
+import android.appwidget.AppWidgetHostView
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
@@ -444,12 +459,43 @@ private fun widgetHeightRange(info: AppWidgetProviderInfo): ClosedRange<Dp> {
 
 private val MaxWidgetHeight = 640.dp
 
-private class WidgetChoice(val info: AppWidgetProviderInfo, val label: String, val appName: String, val icon: ImageBitmap?)
+private class WidgetChoice(val info: AppWidgetProviderInfo, val label: String, val appName: String)
 
-/** Every widget on the phone, by app, to pick one to add. */
+/** What the picker shows for a widget, best first. */
+private sealed interface WidgetPreview {
+    /** A live layout of the widget, as the app generated it (Android 15+) or designed it. */
+    class Layout(val views: RemoteViews) : WidgetPreview
+    /** A picture of the widget. */
+    class Picture(val image: ImageBitmap) : WidgetPreview
+    /** No preview at all: the app's icon stands in. */
+    class Icon(val image: ImageBitmap?) : WidgetPreview
+}
+
+private fun loadWidgetPreview(context: Context, host: WidgetHost, info: AppWidgetProviderInfo): WidgetPreview {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+        info.generatedPreviewCategories and AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN != 0
+    ) {
+        runCatching {
+            host.manager.getWidgetPreview(info.provider, info.profile, AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN)
+        }.getOrNull()?.let { return WidgetPreview.Layout(it) }
+    }
+    if (info.previewLayout != 0) {
+        return WidgetPreview.Layout(RemoteViews(info.provider.packageName, info.previewLayout))
+    }
+    val dpi = context.resources.displayMetrics.densityDpi
+    runCatching { info.loadPreviewImage(context, dpi)?.toBitmap()?.asImageBitmap() }.getOrNull()
+        ?.let { return WidgetPreview.Picture(it) }
+    return WidgetPreview.Icon(runCatching { info.loadIcon(context, dpi)?.toBitmap()?.asImageBitmap() }.getOrNull())
+}
+
+/**
+ * Every widget on the phone, grouped by app, shown as a preview of the widget itself, to pick
+ * one to add: a bottom sheet that slides up over the home screen. Picking one slides it away
+ * before [onPick] is called.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WidgetPickerDialog(
+fun WidgetPickerSheet(
     host: WidgetHost,
     onPick: (AppWidgetProviderInfo) -> Unit,
     onDismiss: () -> Unit,
@@ -457,58 +503,109 @@ fun WidgetPickerDialog(
     val context = LocalContext.current
     val choices = remember {
         val pm = context.packageManager
-        val dpi = context.resources.displayMetrics.densityDpi
         host.manager.getInstalledProvidersForProfile(Process.myUserHandle()).map { info ->
             val appName = runCatching {
                 pm.getApplicationLabel(pm.getApplicationInfo(info.provider.packageName, 0)).toString()
             }.getOrDefault(info.provider.packageName)
-            WidgetChoice(
-                info = info,
-                label = info.loadLabel(pm),
-                appName = appName,
-                icon = runCatching { info.loadIcon(context, dpi)?.toBitmap()?.asImageBitmap() }.getOrNull(),
-            )
+            WidgetChoice(info = info, label = info.loadLabel(pm), appName = appName)
         }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, WidgetChoice::appName).thenBy(String.CASE_INSENSITIVE_ORDER, WidgetChoice::label))
     }
-    // Just the list: no title or buttons. Tapping outside, or Back, closes it.
-    BasicAlertDialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
-        ) {
-            if (choices.isEmpty()) {
-                Text(stringResource(R.string.no_widgets), Modifier.padding(24.dp))
-            } else {
-                LazyColumn(
-                    Modifier.heightIn(max = 560.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp),
-                ) {
-                    items(choices, key = { it.info.provider.flattenToString() }) { choice ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onPick(choice.info) }
-                                .padding(vertical = 12.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            Box(Modifier.size(36.dp)) {
-                                choice.icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(36.dp)) }
-                            }
-                            // The icon shows the app; widgets of one app are listed together.
-                            Text(
-                                choice.label,
-                                style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    // Just the previews: no title or buttons. Swiping it down, tapping above it, or Back closes it.
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        if (choices.isEmpty()) {
+            Text(stringResource(R.string.no_widgets), Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp))
+        } else {
+            // Two to a row on a phone; more fit side by side on wider screens.
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = MinPreviewCellWidth),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                items(choices, key = { it.info.provider.flattenToString() }) { choice ->
+                    WidgetPreviewItem(choice, host) {
+                        scope.launch { sheetState.hide() }.invokeOnCompletion { onPick(choice.info) }
                     }
                 }
             }
         }
     }
 }
+
+/**
+ * One widget in the picker: its preview, centred in a grid cell. Previews are laid out at the
+ * size the widget will have when added, then scaled down to fit the cell, so they look like
+ * the real thing in miniature.
+ */
+@Composable
+private fun WidgetPreviewItem(choice: WidgetChoice, host: WidgetHost, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val info = choice.info
+    val preview = remember(choice) { loadWidgetPreview(context, host, info) }
+    val corner = dimensionResource(android.R.dimen.system_app_widget_background_radius)
+    val height = defaultWidgetHeight(info)
+    // Widgets on the home screen get the screen's width, less its side margins, at most.
+    val screenWidth = LocalConfiguration.current.screenWidthDp.dp - WidgetHorizontalPadding * 2
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = MinPreviewCellHeight)
+            .clip(RoundedCornerShape(corner + 8.dp))
+            .clickable(onClick = onClick)
+            // Read out as the widget's name, not as whatever the preview happens to show.
+            .clearAndSetSemantics { contentDescription = choice.label; role = Role.Button }
+            .padding(8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        // As wide as it asks to be, by default; never wider than the home screen.
+        val wanted = maxOf(with(density) { info.minWidth.toDp() }, CellWidth * info.targetCellWidth)
+        val width = if (wanted > 0.dp) wanted.coerceAtMost(screenWidth) else screenWidth
+        // Shrunk to fit the cell, never enlarged.
+        val scale = minOf(1f, maxWidth / width, MaxPreviewHeight / height)
+        when (preview) {
+            is WidgetPreview.Layout -> Box(Modifier.size(width * scale, height * scale), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        // Laid out full size, then drawn smaller.
+                        .requiredSize(width, height)
+                        .graphicsLayer { scaleX = scale; scaleY = scale }
+                        .clip(RoundedCornerShape(corner))
+                ) {
+                AndroidView(
+                    factory = { ctx ->
+                        AppWidgetHostView(ctx).apply {
+                            setPadding(0, 0, 0, 0)
+                            setAppWidget(View.NO_ID, info)
+                            updateAppWidget(preview.views)
+                            // Only a picture: the sheet takes every touch.
+                            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                }
+                // Above the widget's own views, so a tap picks the widget instead of reaching them.
+                Box(Modifier.matchParentSize().pointerInput(Unit) {})
+            }
+            is WidgetPreview.Picture -> Image(
+                preview.image,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.widthIn(max = minOf(width, maxWidth)).heightIn(max = MaxPreviewHeight),
+            )
+            is WidgetPreview.Icon -> Box(Modifier.size(width * scale, height * scale), contentAlignment = Alignment.Center) {
+                preview.image?.let { Image(it, contentDescription = null, modifier = Modifier.size(48.dp)) }
+            }
+        }
+    }
+}
+
+/** The width of one home screen cell, for widgets that size themselves in cells. */
+private val CellWidth = 80.dp
+private val MaxPreviewHeight = 200.dp
+// Narrow enough for two cells side by side on a phone.
+private val MinPreviewCellWidth = 150.dp
+private val MinPreviewCellHeight = 96.dp

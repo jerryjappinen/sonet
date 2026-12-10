@@ -776,7 +776,7 @@ fun LauncherScreen(
     }
 
     widgetPickerSlot?.let { slot ->
-        WidgetPickerDialog(
+        WidgetPickerSheet(
             host = widgetHost,
             onPick = { widgetPickerSlot = null; onAddWidget(it, slot) },
             onDismiss = { widgetPickerSlot = null },
