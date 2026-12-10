@@ -21,8 +21,12 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
+    # The same as GitHub's own CodeQL workflow: CodeQL looks up the workflow run (actions),
+    # downloads its query packs (packages) and uploads its findings (security-events).
     permissions:
+      actions: read
       contents: read
+      packages: read
       security-events: write
     strategy:
       fail-fast: false
