@@ -20,7 +20,7 @@ git fetch --quiet --tags origin main
 [[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ]] || die "main isn't in sync with GitHub: pull or push first"
 ! git rev-parse --quiet --verify "refs/tags/$tag" >/dev/null || die "$tag already exists"
 
-# Google Play needs every release's version code to be higher than the last.
+# Android (and Google Play) needs every release's version code to be higher than the last.
 latest="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-version:refname | head -n 1)"
 if [[ -n "$latest" ]]; then
     highest="$(printf '%s\n%s\n' "$latest" "$tag" | sort -V | tail -n 1)"

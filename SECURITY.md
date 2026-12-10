@@ -11,8 +11,8 @@ released before the details are made public.
 
 ## Supported versions
 
-Only the latest release gets security fixes. Releases are published on Google Play and as
-signed APKs on this repository's Releases page.
+Only the latest release gets security fixes. Releases are published as signed APKs on this
+repository's Releases page, and later on Google Play too.
 
 ## Checking a downloaded APK
 
