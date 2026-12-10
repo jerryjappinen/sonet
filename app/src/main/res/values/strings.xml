@@ -20,7 +20,7 @@
     <string name="app_list_style_left">Left</string>
     <string name="app_list_style_centered">Centered</string>
     <string name="done">Done</string>
-    <string name="strong_overlay">Strong overlay</string>
+    <string name="strong_overlay">Wallpaper overlay</string>
     <string name="hide_status_bar">Hide status bar</string>
     <string name="change_wallpaper">Change wallpaper</string>
     <string name="change_font_size">Change font size</string>
@@ -29,6 +29,5 @@
     <string name="hidden_apps">Hidden apps</string>
     <string name="add_widget">Add widget</string>
     <string name="no_widgets">No widgets available</string>
-    <string name="resize">Resize</string>
     <string name="remove_widget">Remove widget</string>
 </resources>

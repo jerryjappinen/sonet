@@ -35,7 +35,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -97,15 +96,14 @@ private const val NoIconTitleScale = 1.15f
  * [WallpaperContrast], in popups from the theme.
  */
 @Immutable
-data class RowStyle(val text: Color, val secondaryText: Color, val shadow: Shadow?, val titleSize: TextUnit)
+data class RowStyle(val text: Color, val secondaryText: Color, val titleSize: TextUnit)
 
-fun WallpaperContrast.rowStyle() = RowStyle(text, secondaryText, textShadow, MainListTitleSize)
+fun WallpaperContrast.rowStyle() = RowStyle(text, secondaryText, MainListTitleSize)
 
 @Composable
 fun surfaceRowStyle() = RowStyle(
     text = MaterialTheme.colorScheme.onSurface,
     secondaryText = MaterialTheme.colorScheme.onSurfaceVariant,
-    shadow = null,
     titleSize = PopupTitleSize,
 )
 
@@ -166,7 +164,7 @@ fun ListRow(
             }
             Text(
                 text = title,
-                style = rowTitleStyle(style.titleSize).copy(shadow = style.shadow),
+                style = rowTitleStyle(style.titleSize),
                 textAlign = if (centered) TextAlign.Center else TextAlign.Start,
                 color = style.text,
                 maxLines = 1,
@@ -323,7 +321,7 @@ fun DragGhost(app: AppEntry, pointer: () -> Offset, style: RowStyle, iconSize: D
         } else {
             Text(
                 text = app.label,
-                style = rowTitleStyle(style.titleSize).copy(shadow = style.shadow),
+                style = rowTitleStyle(style.titleSize),
                 color = style.text,
                 maxLines = 1,
             )

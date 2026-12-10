@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
@@ -387,7 +388,7 @@ fun LauncherScreen(
     val sideInset = ((with(density) { screenWidth.toDp() } - MaxListWidth) / 2).coerceAtLeast(0.dp)
     val navBarPadding = WindowInsets.navigationBars.asPaddingValues()
 
-    // No tint over the wallpaper, unless the user asks for one ("Strong overlay") to keep the
+    // No tint over the wallpaper, unless the user asks for one ("Wallpaper overlay") to keep the
     // list readable on busy images. Fades in and out when the setting changes.
     val scrim by animateColorAsState(if (strongOverlay) contrast.scrim else contrast.scrim.copy(alpha = 0f), label = "scrim")
     CompositionLocalProvider(
@@ -439,16 +440,15 @@ fun LauncherScreen(
                 fun LazyListScope.widgetItems(slot: String) {
                     val inSlot = shownWidgets.filter { (w, _) -> effectiveSlot(w, widgetSlots) == slot }
                     items(inSlot, key = { (w, _) -> "widget:${w.id}" }) { (widget, info) ->
-                        val menuKey = "widget:${widget.id}"
+                        val occupiedKey = "widget:${widget.id}"
                         WidgetRow(
                             widget = widget,
                             info = info,
                             host = widgetHost,
                             onLongPress = { _, y ->
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                fingerDown = true
-                                openMenu = menuKey
-                                // Held: the menu opens. Moved: the widget follows the finger instead.
+                                // Held: the resize frame shows. Moved: the widget follows the finger instead.
+                                resizingWidget = widget.id
                                 widgetDragId = widget.id
                                 widgetDragMoved = false
                                 widgetDragStartY = y
@@ -461,13 +461,11 @@ fun LauncherScreen(
                                 widgetPointerY = y
                                 if (!widgetDragMoved && abs(y - widgetDragStartY) > with(density) { 16.dp.toPx() }) {
                                     widgetDragMoved = true
-                                    if (openMenu == menuKey) openMenu = null
                                     if (resizingWidget == widget.id) resizingWidget = null
                                 }
                                 if (widgetDragMoved) updateWidgetDrop()
                             },
                             onLongPressEnd = { cancelled ->
-                                fingerDown = false
                                 val drop = widgetDrop?.first
                                 if (widgetDragMoved && !cancelled && drop != null) {
                                     actions.saveWidgets(applyWidgetDrop(widgets, widget.id, drop, widgetSlots))
@@ -482,19 +480,11 @@ fun LauncherScreen(
                                     widgetPointerY - widgetGrabOffset - draggedWidgetTop
                                 } else 0f
                             },
-                            menuOpen = openMenu == menuKey,
-                            onDismissMenu = { openMenu = null },
-                            menu = {
-                                MenuItem(R.string.resize, enabled = canResizeVertically(info) || canResizeHorizontally(info)) {
-                                    openMenu = null; resizingWidget = widget.id
-                                }
-                                MenuItem(R.string.remove_widget) {
-                                    openMenu = null
-                                    if (resizingWidget == widget.id) resizingWidget = null
-                                    actions.removeWidget(widget.id)
-                                }
-                            },
                             resizing = resizingWidget == widget.id,
+                            onRemove = {
+                                resizingWidget = null
+                                actions.removeWidget(widget.id)
+                            },
                             frameColor = wallpaperStyle.text,
                             onResize = { w, h ->
                                 actions.saveWidgets(widgets.map { if (it.id == widget.id) it.copy(width = w, height = h) else it })
@@ -509,7 +499,7 @@ fun LauncherScreen(
                                 },
                             // Only the widget counts as occupied: beside a narrow widget is empty
                             // space, where a long press opens the home screen menu.
-                            widgetModifier = Modifier.occupies(occupied, menuKey),
+                            widgetModifier = Modifier.occupies(occupied, occupiedKey),
                         )
                     }
                 }
@@ -992,6 +982,7 @@ private fun RoundButton(iconRes: Int, description: String, onClick: () -> Unit) 
             hoveredElevation = 4.dp,
         ),
     ) {
-        Icon(painterResource(iconRes), contentDescription = description)
+        // A little larger than the standard 24dp; the button stays the same size.
+        Icon(painterResource(iconRes), contentDescription = description, modifier = Modifier.size(28.dp))
     }
 }

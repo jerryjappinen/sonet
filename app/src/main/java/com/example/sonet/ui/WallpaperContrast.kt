@@ -15,7 +15,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -26,9 +25,8 @@ data class WallpaperContrast(
     val darkText: Boolean,
     val text: Color,
     val secondaryText: Color,
-    /** Tint over the wallpaper, only with the "Strong overlay" preference on. */
+    /** Tint over the wallpaper, only with the "Wallpaper overlay" preference on. */
     val scrim: Color,
-    val textShadow: Shadow?,
 )
 
 /**
@@ -45,7 +43,6 @@ private fun contrastFor(context: Context, darkText: Boolean): WallpaperContrast 
             text = text,
             secondaryText = text.copy(alpha = 0.75f),
             scrim = Color.White.copy(alpha = 0.6f),
-            textShadow = null,
         )
     } else {
         val text = color(android.R.color.system_accent1_100)
@@ -54,7 +51,6 @@ private fun contrastFor(context: Context, darkText: Boolean): WallpaperContrast 
             text = text,
             secondaryText = text.copy(alpha = 0.8f),
             scrim = Color.Black.copy(alpha = 0.5f),
-            textShadow = Shadow(Color.Black.copy(alpha = 0.45f), blurRadius = 8f),
         )
     }
 }

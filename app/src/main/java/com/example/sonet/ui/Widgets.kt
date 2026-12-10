@@ -30,6 +30,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.foundation.Canvas
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -186,11 +192,12 @@ fun Modifier.tracked(bounds: MutableMap<String, Rect>, key: String, onPlaced: (R
 
 /**
  * A widget in the list: full width unless the user made it narrower, in which case it sits
- * on the left or in the middle, like the app names (Launcher preferences). A long press opens
- * [menu]; the widget itself handles every other touch. While [resizing], a frame with handles
- * shows around it: dragging the top or bottom handle changes its height, a side handle its
- * width, and letting go saves the size ([onResize], in dp; null means the default: full width, or
- * the widget's own height).
+ * on the left or in the middle, like the app names (Launcher preferences). A long press is
+ * reported to [onLongPress] (which starts [resizing]); the widget itself handles every other
+ * touch. While [resizing], a frame shows around it, with an X in the top right corner that
+ * removes it ([onRemove]) and handles where the widget can change size: dragging the top or
+ * bottom handle changes its height, a side handle its width, and letting go saves the size
+ * ([onResize], in dp; null means the default: full width, or the widget's own height).
  */
 @Composable
 fun WidgetRow(
@@ -203,10 +210,8 @@ fun WidgetRow(
     pressed: Boolean,
     // While dragged: how far to draw the widget from its place, following the finger.
     dragOffset: () -> Float,
-    menuOpen: Boolean,
-    onDismissMenu: () -> Unit,
-    menu: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
     resizing: Boolean,
+    onRemove: () -> Unit,
     frameColor: Color,
     onResize: (width: Float?, height: Float?) -> Unit,
     onFrameBounds: (Rect) -> Unit,
@@ -310,8 +315,13 @@ fun WidgetRow(
                     }
                     ResizeHandle(frameColor, Modifier.align(Alignment.CenterEnd).offset(x = edge), onDrag = { dx, _ -> dragHorizontally(dx) }, onEnd = ::end)
                 }
+                // On the frame's top right corner.
+                RemoveButton(
+                    color = frameColor,
+                    onClick = onRemove,
+                    modifier = Modifier.align(Alignment.TopEnd).offset(x = HandleTouchSize / 2 + FrameInset, y = -(HandleTouchSize / 2 + FrameInset)),
+                )
             }
-            LongPressMenu(expanded = menuOpen, onDismiss = onDismissMenu, content = menu)
         }
     }
 }
@@ -320,6 +330,36 @@ private val FrameInset = 6.dp
 private val FrameWidth = 2.dp
 private val HandleTouchSize = 48.dp
 private val HandleSize = 16.dp
+private val RemoveButtonSize = 28.dp
+
+/** A round X button on the resize frame: removes the widget. */
+@Composable
+private fun RemoveButton(color: Color, onClick: () -> Unit, modifier: Modifier) {
+    // The X is cut out of the circle in the colour behind the frame's text: dark on light text.
+    val cross = if (color.luminance() > 0.5f) Color.Black else Color.White
+    val removeLabel = stringResource(R.string.remove_widget)
+    Box(
+        modifier
+            .size(HandleTouchSize)
+            .systemGestureExclusion()
+            .clickable(
+                interactionSource = null,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics { contentDescription = removeLabel },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(RemoveButtonSize)) {
+            drawCircle(color)
+            val arm = size.minDimension * 0.18f
+            val stroke = 2.dp.toPx()
+            drawLine(cross, center + Offset(-arm, -arm), center + Offset(arm, arm), stroke, StrokeCap.Round)
+            drawLine(cross, center + Offset(-arm, arm), center + Offset(arm, -arm), stroke, StrokeCap.Round)
+        }
+    }
+}
 
 /**
  * A round handle on the resize frame. Reports how far the finger moved, in dp, measured on
