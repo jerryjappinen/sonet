@@ -57,6 +57,7 @@ import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.lateralnord.sonetlauncher.data.AppListStyle
 import androidx.compose.ui.unit.coerceAtMost
@@ -571,33 +572,49 @@ private fun WidgetPreviewItem(choice: WidgetChoice, host: WidgetHost, onClick: (
         val minimumWidth = with(density) { info.minWidth.toDp() }
         val columns = if (info.targetCellWidth > 0) info.targetCellWidth else cellsFor(minimumWidth, CellWidth)
         val wanted = maxOf(minimumWidth, cellsSize(columns, CellWidth))
-        val width = if (wanted > 0.dp) wanted.coerceAtMost(screenWidth) else screenWidth
+        val homeWidth = if (wanted > 0.dp) wanted.coerceAtMost(screenWidth) else screenWidth
+        // The widget, made once, and how big its content wants to be at that size: some draw
+        // at a fixed size larger than what launchers give them, and would be cut off.
+        val hostView = remember(choice) {
+            (preview as? WidgetPreview.Layout)?.let { layout ->
+                AppWidgetHostView(context).apply {
+                    setPadding(0, 0, 0, 0)
+                    setAppWidget(View.NO_ID, info)
+                    // Its size, as on the home screen, so a layout made for several sizes shows
+                    // the one that fits.
+                    updateAppWidgetSize(Bundle(), listOf(SizeF(homeWidth.value, height.value)))
+                    updateAppWidget(layout.views)
+                    // Only a picture: the sheet takes every touch.
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                }
+            }
+        }
+        val natural = remember(hostView) {
+            hostView?.let {
+                val unspecified = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                runCatching { it.measure(unspecified, unspecified) }
+                with(density) { DpSize(it.measuredWidth.toDp(), it.measuredHeight.toDp()) }
+            }
+        }
+        // Laid out at least as big as its content wants, then scaled down. Within reason: some
+        // content wants to be far wider than any screen (a line of text that would wrap or be
+        // cut short), and then the home screen's width will do. Lists want to be as tall as all
+        // their items, and are cut off on the home screen anyway: never taller than wide.
+        val naturalWidth = natural?.width?.takeIf { it <= screenWidth * 1.5f }
+        val width = maxOf(homeWidth, naturalWidth ?: 0.dp)
+        val layoutHeight = maxOf(height, natural?.height?.coerceAtMost(width) ?: 0.dp)
         // Shrunk to fit the cell, never enlarged.
-        val scale = minOf(1f, maxWidth / width, maxHeight / height)
+        val scale = minOf(1f, maxWidth / width, maxHeight / layoutHeight)
         when (preview) {
-            is WidgetPreview.Layout -> Box(Modifier.size(width * scale, height * scale), contentAlignment = Alignment.Center) {
+            is WidgetPreview.Layout -> Box(Modifier.size(width * scale, layoutHeight * scale), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier
                         // Laid out full size, then drawn smaller.
-                        .requiredSize(width, height)
+                        .requiredSize(width, layoutHeight)
                         .graphicsLayer { scaleX = scale; scaleY = scale }
                         .clip(RoundedCornerShape(corner))
                 ) {
-                AndroidView(
-                    factory = { ctx ->
-                        AppWidgetHostView(ctx).apply {
-                            setPadding(0, 0, 0, 0)
-                            setAppWidget(View.NO_ID, info)
-                            // Its size, as on the home screen, so a layout made for several
-                            // sizes shows the one that fits.
-                            updateAppWidgetSize(Bundle(), listOf(SizeF(width.value, height.value)))
-                            updateAppWidget(preview.views)
-                            // Only a picture: the sheet takes every touch.
-                            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                AndroidView(factory = { hostView!! }, modifier = Modifier.fillMaxSize())
                 }
                 // Above the widget's own views, so a tap picks the widget instead of reaching them.
                 Box(Modifier.matchParentSize().pointerInput(Unit) {})
