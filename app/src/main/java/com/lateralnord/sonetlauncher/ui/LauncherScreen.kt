@@ -9,6 +9,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.graphics.TransformOrigin
@@ -16,7 +18,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +42,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -84,6 +86,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
@@ -138,32 +141,43 @@ private val ListTopGap = 32.dp
 // On wide screens (tablets, landscape, foldables) the list stays this wide, centered.
 private val MaxListWidth = 600.dp
 private val DropLineHeight = 2.dp
-// How soft the shadow behind the list's titles is, with "Wallpaper overlay" on.
+// How soft the shadow behind the list's titles is, with "Shadow" on.
 private val TextShadowBlur = 6.dp
 // The round buttons sit this much nearer the bottom right corner than the list's side margin.
 private val FabNudge = 8.dp
 
-/** Everything the home screen can change. Implemented by the ViewModel. */
-/** How long an open folder and the home screen take to swap places. */
-private const val FolderFadeMillis = 220
+// Opening or closing a folder, what's on screen fades out first ([FolderFadeOutMillis]), and
+// what replaces it starts fading in partway through ([FolderFadeInDelayMillis]), overlapping
+// only the end of the fade-out, so the two barely show on top of each other.
+private const val FolderFadeOutMillis = 140
+private const val FolderFadeInDelayMillis = 80
+private const val FolderFadeInMillis = 200
 
 /**
  * A part of the home screen (its list, or one round button) while a folder is open over it
- * ([folderShown]): scaled down a little towards its own centre and faded out by [fade] (0 to 1),
- * and hidden from screen readers.
+ * ([folderShown]): scaled down towards its own centre by up to [shrink], blurred and faded by
+ * [fade] (0 to 1) to a faint trace of itself, and hidden from screen readers.
  */
-private fun Modifier.homeContent(folderShown: Boolean, fade: Float): Modifier = this
+private fun Modifier.homeContent(folderShown: Boolean, fade: Float, shrink: Float = 0.08f): Modifier = this
     .graphicsLayer {
-        val scale = 1f - 0.08f * fade
+        val scale = 1f - shrink * fade
         scaleX = scale
         scaleY = scale
-        alpha = 1f - fade
+        alpha = 1f - (1f - HomeTraceAlpha) * fade
+        // Decal: the blur fades out past the edges rather than smearing them.
+        val blur = HomeBlur.toPx() * fade
+        renderEffect = if (blur > 0f) BlurEffect(blur, blur, TileMode.Decal) else null
     }
     .then(if (folderShown) Modifier.clearAndSetSemantics { } else Modifier)
+
+/** How much of the home screen still shows behind an open folder, and how blurred it is. */
+private const val HomeTraceAlpha = 0.3f
+private val HomeBlur = 16.dp
 
 /** [openFolder] value for the list of hidden apps; group ids are UUIDs, so it can't clash. */
 private const val HIDDEN_APPS = "hidden-apps"
 
+/** Everything the home screen can change. Implemented by the ViewModel. */
 interface LauncherActions {
     fun createGroup(name: String, apps: List<AppEntry>)
     fun addToGroup(groupId: String, app: AppEntry)
@@ -176,6 +190,7 @@ interface LauncherActions {
     fun setAppListStyle(style: AppListStyle)
     fun setStrongOverlay(strong: Boolean)
     fun setHideStatusBar(hide: Boolean)
+    fun setColoredIcons(colored: Boolean)
     /** Saves the widgets as given, e.g. after one moved. */
     fun saveWidgets(widgets: List<PlacedWidget>)
     fun removeWidget(id: Int)
@@ -196,6 +211,8 @@ fun LauncherScreen(
     strongOverlay: Boolean,
     // Chosen in Launcher preferences: no status bar on the home screen (the activity hides it).
     hideStatusBar: Boolean,
+    // Chosen in Launcher preferences: app icons in their own colours ("Left with icons" only).
+    coloredIcons: Boolean,
     widgets: List<PlacedWidget>,
     widgetHost: WidgetHost,
     // Binds and places a widget picked in the widget picker; the activity runs that flow.
@@ -209,7 +226,7 @@ fun LauncherScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val contrast = rememberWallpaperContrast()
-    // With "Wallpaper overlay" on, a soft shadow (no offset, just blur) behind the list's titles.
+    // With "Shadow" on, a soft shadow (no offset, just blur) behind the list's titles.
     val wallpaperStyle = contrast.rowStyle(
         textShadow = if (strongOverlay) Shadow(contrast.textShadow, blurRadius = with(density) { TextShadowBlur.toPx() }) else null,
     )
@@ -403,9 +420,15 @@ fun LauncherScreen(
     // A folder (or the hidden apps) is open over the home screen. Not while an app dragged out
     // of it is on its way into the list: the home screen comes back for the drop.
     val folderShown = openFolder != null && drag.dragging == null
-    val homeFade by animateFloatAsState(if (folderShown) 1f else 0f, tween(durationMillis = FolderFadeMillis), label = "homeFade")
+    val homeFade by animateFloatAsState(
+        targetValue = if (folderShown) 1f else 0f,
+        // Away at once when a folder opens; back only once the folder has (almost) gone.
+        animationSpec = if (folderShown) tween(FolderFadeOutMillis)
+        else tween(FolderFadeInMillis, delayMillis = FolderFadeInDelayMillis),
+        label = "homeFade",
+    )
     // The status bar goes away while a folder is open (the system animates it), and comes back
-    // afterwards unless "Hide status bar" keeps it hidden anyway.
+    // afterwards unless "Status bar" is off, keeping it hidden anyway.
     val view = LocalView.current
     LaunchedEffect(folderShown, hideStatusBar) {
         val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
@@ -414,12 +437,13 @@ fun LauncherScreen(
         else if (!hideStatusBar) controller.show(WindowInsetsCompat.Type.statusBars())
     }
 
-    // No tint over the wallpaper, unless the user asks for one ("Wallpaper overlay") to keep the
+    // No tint over the wallpaper, unless the user asks for one ("Shadow") to keep the
     // list readable on busy images: see WallpaperScrim. Fades in and out when the setting changes.
     val scrim by animateColorAsState(if (strongOverlay) contrast.scrim else contrast.scrim.copy(alpha = 0f), label = "scrim")
     CompositionLocalProvider(
         LocalMenuFingerDown provides fingerDown,
         LocalAppListStyle provides appListStyle,
+        LocalColoredIcons provides (coloredIcons && appListStyle.showsIcons),
         LocalSectionLineColor provides wallpaperStyle.text,
     ) {
         Box(
@@ -461,7 +485,8 @@ fun LauncherScreen(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .homeContent(folderShown, homeFade)
+                    // A subtler shrink than the round buttons': the list is much bigger.
+                    .homeContent(folderShown, homeFade, shrink = 0.04f)
                     .nestedScroll(swipeDown)
                     .longPressOnEmptySpace(
                         areas = occupied,
@@ -744,14 +769,19 @@ fun LauncherScreen(
                 horizontalAlignment = Alignment.End,
             ) {
                 // Each button only appears when its app exists; that app is then left out of the list.
+                // With "Colored icons", the camera and wallet apps' own icons, in their colours.
+                val useColoredIcons = LocalColoredIcons.current
                 sections.buttons.walletPackage?.let { wallet ->
                     // Google Wallet's own icon if it's the wallet app, otherwise Sonet's wallet icon.
-                    val icon = sections.buttons.walletIcon?.let { remember(it) { BitmapPainter(it) } }
+                    val colored = sections.buttons.walletColoredIcon?.takeIf { useColoredIcons }
+                    val icon = (colored ?: sections.buttons.walletIcon)?.let { remember(it) { BitmapPainter(it) } }
                         ?: painterResource(R.drawable.ic_wallet)
-                    RoundButton(icon, stringResource(R.string.open_wallet), wallpaperStyle, glow = scrim, Modifier.homeContent(folderShown, homeFade)) { openWallet(context, wallet) }
+                    RoundButton(icon, stringResource(R.string.open_wallet), colored = colored != null, darkText = contrast.darkText, glow = scrim, Modifier.homeContent(folderShown, homeFade)) { openWallet(context, wallet) }
                 }
                 if (sections.buttons.cameraPackage != null) {
-                    RoundButton(painterResource(R.drawable.ic_camera), stringResource(R.string.open_camera), wallpaperStyle, glow = scrim, Modifier.homeContent(folderShown, homeFade)) { openCamera(context) }
+                    val colored = sections.buttons.cameraColoredIcon?.takeIf { useColoredIcons }
+                    val icon = colored?.let { remember(it) { BitmapPainter(it) } } ?: painterResource(R.drawable.ic_camera)
+                    RoundButton(icon, stringResource(R.string.open_camera), colored = colored != null, darkText = contrast.darkText, glow = scrim, Modifier.homeContent(folderShown, homeFade)) { openCamera(context) }
                 }
             }
 
@@ -815,6 +845,8 @@ fun LauncherScreen(
             onStrongOverlayChange = actions::setStrongOverlay,
             hideStatusBar = hideStatusBar,
             onHideStatusBarChange = actions::setHideStatusBar,
+            coloredIcons = coloredIcons,
+            onColoredIconsChange = actions::setColoredIcons,
             darkStatusBarIcons = contrast.darkText,
             onChangeWallpaper = { openWallpaperSettings(context) },
             onChangeFontSize = { openFontSizeSettings(context) },
@@ -886,8 +918,11 @@ private fun FolderPopupHost(
     val origin = TransformOrigin(0.5f, if (anchorY != null && screenHeight > 0f) (anchorY / screenHeight).coerceIn(0f, 1f) else 0.5f)
     AnimatedVisibility(
         visible = openFolder != null,
-        enter = fadeIn(tween(FolderFadeMillis)) + scaleIn(tween(FolderFadeMillis), initialScale = 1.06f, transformOrigin = origin),
-        exit = fadeOut(tween(FolderFadeMillis)) + scaleOut(tween(FolderFadeMillis), targetScale = 1.06f, transformOrigin = origin),
+        // In only once the home screen has (almost) gone; away at once on closing.
+        enter = fadeIn(tween(FolderFadeInMillis, delayMillis = FolderFadeInDelayMillis)) +
+            scaleIn(tween(FolderFadeInMillis, delayMillis = FolderFadeInDelayMillis), initialScale = 1.06f, transformOrigin = origin),
+        exit = fadeOut(tween(FolderFadeOutMillis)) +
+            scaleOut(tween(FolderFadeOutMillis), targetScale = 1.06f, transformOrigin = origin),
     ) {
     FolderPopup(
         title = if (isHidden) stringResource(R.string.hidden_apps) else group!!.group.name,
@@ -1016,33 +1051,41 @@ private fun AppMenuItems(app: AppEntry, closeMenu: () -> Unit, hideItem: @Compos
 }
 
 /**
- * A floating button over the wallpaper: a thin circle outline around the icon, both in the
- * list's text colour, with no fill or shadow. With "Wallpaper overlay" on, a soft [glow] of the
+ * A floating button over the wallpaper: a filled circle in Quick Settings' colours (flipped on
+ * light wallpapers, see [darkText]) around the icon. With "Shadow" on, a soft [glow] of the
  * overlay's tint sits behind it (clear when the setting is off).
  */
 @Composable
 private fun RoundButton(
     icon: Painter,
     description: String,
-    style: RowStyle,
+    // An app's own coloured icon, drawn as it is rather than in the button's icon colour.
+    colored: Boolean,
+    darkText: Boolean,
     glow: Color,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     Surface(
         onClick = onClick,
-        // [modifier] first, so a scale in it (see homeContent) shrinks the button, its outline and
-        // its glow together, towards the button's own centre.
+        // [modifier] first, so a scale in it (see homeContent) shrinks the button and its glow
+        // together, towards the button's own centre.
         modifier = modifier
             .wallpaperGlow(glow, RoundButtonSize * 0.85f)
             .size(RoundButtonSize),
         shape = CircleShape,
-        color = Color.Transparent,
-        contentColor = style.text,
-        border = BorderStroke(1.25.dp, style.text),
+        // The colours of an enabled tile in Quick Settings: pale with a deep icon. Flipped where
+        // the list's text is dark (on a light wallpaper), so the button stands out there too.
+        color = colorResource(if (darkText) android.R.color.system_accent1_900 else android.R.color.system_accent1_100),
+        contentColor = colorResource(if (darkText) android.R.color.system_accent1_100 else android.R.color.system_accent1_900),
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = description, modifier = Modifier.size(30.dp))
+            Icon(
+                icon,
+                contentDescription = description,
+                modifier = Modifier.size(30.dp),
+                tint = if (colored) Color.Unspecified else LocalContentColor.current,
+            )
         }
     }
 }

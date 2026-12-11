@@ -114,15 +114,14 @@ private const val NoIconTitleScale = 1.15f
 data class RowStyle(
     val text: Color,
     val secondaryText: Color,
-    val container: Color,
     val titleSize: TextUnit,
-    /** Behind titles on the wallpaper, with "Wallpaper overlay" on; otherwise none. */
+    /** Behind titles on the wallpaper, with "Shadow" on; otherwise none. */
     val textShadow: Shadow? = null,
 )
 
 /** The main list's style. [textShadow] adds a soft shadow behind the titles. */
 fun WallpaperContrast.rowStyle(textShadow: Shadow? = null) =
-    RowStyle(text, secondaryText, container, MainListTitleSize, textShadow)
+    RowStyle(text, secondaryText, MainListTitleSize, textShadow)
 
 /**
  * Rows in popups (folders): names and icons in the same accent tones as the main list, picked
@@ -137,7 +136,6 @@ fun surfaceRowStyle(): RowStyle {
     return RowStyle(
         text = text,
         secondaryText = text.copy(alpha = if (dark) 0.8f else 0.75f),
-        container = MaterialTheme.colorScheme.primaryContainer,
         titleSize = PopupTitleSize,
     )
 }
@@ -368,7 +366,13 @@ fun DividerRow(
 
 @Composable
 fun AppIcon(app: AppEntry, size: Dp = IconSize) {
-    // Icons are one-color glyphs that take the color of the text next to them.
+    // With "Colored icons", the app's own colours, as they are.
+    val colored = app.coloredIcon?.takeIf { LocalColoredIcons.current }
+    if (colored != null) {
+        Image(bitmap = colored, contentDescription = null, modifier = Modifier.size(size))
+        return
+    }
+    // Otherwise icons are one-color glyphs that take the color of the text next to them.
     val tint = LocalIconTint.current.takeOrElse { MaterialTheme.colorScheme.onSurface }
     Image(
         bitmap = app.icon,
@@ -416,6 +420,9 @@ fun DragGhost(app: AppEntry, pointer: () -> Offset, style: RowStyle, iconSize: D
  * it to its text colour, so it follows the wallpaper rather than the system dark mode.
  */
 val LocalSectionLineColor = compositionLocalOf { Color.Unspecified }
+
+/** Whether app icons show in their own colours ("Colored icons", with "Left with icons"). */
+val LocalColoredIcons = compositionLocalOf { false }
 
 /** Color for monochrome app icons; rows set it to their text color. */
 val LocalIconTint = compositionLocalOf { Color.Unspecified }

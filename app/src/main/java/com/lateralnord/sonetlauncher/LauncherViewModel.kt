@@ -60,10 +60,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val appListStyle: StateFlow<AppListStyle> = preferencesStore.appListStyle
     val strongOverlay: StateFlow<Boolean> = preferencesStore.strongOverlay
     val hideStatusBar: StateFlow<Boolean> = preferencesStore.hideStatusBar
+    val coloredIcons: StateFlow<Boolean> = preferencesStore.coloredIcons
 
-    private val apps: StateFlow<InstalledApps?> = repository.changes()
+    // Reloaded when apps change, and when "Coloured icons" is switched (to draw those icons).
+    private val apps: StateFlow<InstalledApps?> = combine(repository.changes(), preferencesStore.coloredIcons) { _, colored -> colored }
         .conflate()
-        .map { repository.loadApps() }
+        .map { repository.loadApps(coloredIcons = it) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val sections: StateFlow<AppSections> =
@@ -149,6 +151,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     override fun setStrongOverlay(strong: Boolean) = preferencesStore.setStrongOverlay(strong)
 
     override fun setHideStatusBar(hide: Boolean) = preferencesStore.setHideStatusBar(hide)
+
+    override fun setColoredIcons(colored: Boolean) = preferencesStore.setColoredIcons(colored)
 
     /**
      * A widget that has been bound (and set up, if it asked to be): it goes first in [slot],

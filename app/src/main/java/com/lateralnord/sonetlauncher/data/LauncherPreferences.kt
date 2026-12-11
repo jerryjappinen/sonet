@@ -53,7 +53,17 @@ class LauncherPreferencesStore(context: Context) {
         _hideStatusBar.value = hide
     }
 
+    /** Whether app icons are drawn in their own colours ("Left with icons" only), not as glyphs. */
+    private val _coloredIcons = MutableStateFlow(prefs.getBoolean(KEY_COLORED_ICONS, false))
+    val coloredIcons: StateFlow<Boolean> = _coloredIcons.asStateFlow()
+
+    fun setColoredIcons(colored: Boolean) {
+        prefs.edit { putBoolean(KEY_COLORED_ICONS, colored) }
+        _coloredIcons.value = colored
+    }
+
     private companion object {
+        const val KEY_COLORED_ICONS = "colored_icons"
         const val KEY_HIDE_STATUS_BAR = "hide_status_bar"
         const val KEY_APP_LIST_STYLE = "app_list_style"
         const val KEY_STRONG_OVERLAY = "strong_overlay"

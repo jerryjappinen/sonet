@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
                 val appListStyle by viewModel.appListStyle.collectAsStateWithLifecycle()
                 val strongOverlay by viewModel.strongOverlay.collectAsStateWithLifecycle()
                 val hideStatusBar by viewModel.hideStatusBar.collectAsStateWithLifecycle()
+                val coloredIcons by viewModel.coloredIcons.collectAsStateWithLifecycle()
                 LaunchedEffect(hideStatusBar) { applyStatusBarVisibility() }
                 val widgets by viewModel.widgets.collectAsStateWithLifecycle()
                 LauncherScreen(
@@ -67,6 +68,7 @@ class MainActivity : ComponentActivity() {
                     appListStyle = appListStyle,
                     strongOverlay = strongOverlay,
                     hideStatusBar = hideStatusBar,
+                    coloredIcons = coloredIcons,
                     widgets = widgets,
                     widgetHost = viewModel.widgetHost,
                     onAddWidget = ::addWidget,
@@ -142,7 +144,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Hides the status bar on the home screen if the user chose to ("Hide status bar"). A
+     * Hides the status bar on the home screen if the user chose to ("Status bar" off). A
      * swipe from the top edge still shows it for a moment, and the shade still opens as usual.
      */
     private fun applyStatusBarVisibility() {

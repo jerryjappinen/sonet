@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -35,17 +36,12 @@ data class WallpaperContrast(
     val text: Color,
     val secondaryText: Color,
     /**
-     * Tint over the wallpaper, only with the "Wallpaper overlay" preference on. It fades out
+     * Tint over the wallpaper, only with the "Shadow" preference on. It fades out
      * towards the screen's edges: see [WallpaperScrim].
      */
     val scrim: Color,
-    /** Soft shadow behind text on the wallpaper, also only with "Wallpaper overlay" on. */
+    /** Soft shadow behind text on the wallpaper, also only with "Shadow" on. */
     val textShadow: Color,
-    /**
-     * Background of the round buttons: a container in the same accent hue,
-     * like system apps' floating buttons, with [text] on it.
-     */
-    val container: Color,
 )
 
 /**
@@ -65,9 +61,10 @@ private fun contrastFor(context: Context, darkText: Boolean): WallpaperContrast 
             darkText = true,
             text = text,
             secondaryText = text.copy(alpha = 0.75f),
-            scrim = color(android.R.color.system_accent1_50).copy(alpha = 0.6f),
+            // The lightest accent tone, a little more colourful (it's nearly white) and more
+            // opaque than before, to match the dark overlay's strength.
+            scrim = color(android.R.color.system_accent1_50).saturated(LightScrimSaturation).copy(alpha = LightScrimAlpha),
             textShadow = color(android.R.color.system_accent1_50).copy(alpha = 0.7f),
-            container = color(android.R.color.system_accent1_100),
         )
     } else {
         val text = color(android.R.color.system_accent1_50)
@@ -75,9 +72,13 @@ private fun contrastFor(context: Context, darkText: Boolean): WallpaperContrast 
             darkText = false,
             text = text,
             secondaryText = text.copy(alpha = 0.8f),
-            scrim = color(android.R.color.system_accent1_900).copy(alpha = 0.6f),
+            // The deepest accent tone, made much more colourful for a clear tint (and a touch
+            // brighter, since a colour that dark can't show much), with more opacity to keep
+            // the overlay as dark overall.
+            scrim = color(android.R.color.system_accent1_900)
+                .saturated(DarkScrimSaturation, brightness = DarkScrimBrightness)
+                .copy(alpha = DarkScrimAlpha),
             textShadow = color(android.R.color.system_accent1_900).copy(alpha = 0.7f),
-            container = color(android.R.color.system_accent1_700),
         )
     }
 }
@@ -115,11 +116,28 @@ fun rememberWallpaperContrast(): WallpaperContrast {
     return remember(darkText) { contrastFor(context, darkText) }
 }
 
-private fun WallpaperColors?.supportsDarkText(): Boolean =
-    this != null && colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0
+/**
+ * Whether dark text suits the wallpaper: if Android says so, or if all its main colours are
+ * light anyway. Android's own hint is cautious (it judges the whole image, and a few dark areas
+ * are enough to withhold it), so it misses many light wallpapers, even some plain light colours.
+ */
+private fun WallpaperColors?.supportsDarkText(): Boolean {
+    if (this == null) return false
+    if (colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0) return true
+    val main = listOfNotNull(primaryColor, secondaryColor, tertiaryColor)
+    return main.all { it.luminance() >= LightColorLuminance }
+}
 
 /**
- * The "Wallpaper overlay" tint: strongest in the middle and fading smoothly to nothing at every
+ * How light (relative luminance, 0 to 1) each of a wallpaper's main colours must be for dark
+ * text. Well above where dark and light text contrast equally (about 0.18), since a main colour
+ * is only an average: a vivid mid-tone (a bright green is about 0.43) can still have dark areas
+ * where light text reads better, but a pale colour like beige (about 0.66) has hardly any.
+ */
+private const val LightColorLuminance = 0.55f
+
+/**
+ * The "Shadow" tint: strongest in the middle and fading smoothly to nothing at every
  * edge of the screen. The wallpaper is drawn by the system behind Sonet's window, so when the
  * system scales the home screen in and out (unlocking, switching apps) the wallpaper stays put
  * while this tint shrinks with the window: with no colour at its edges, it shows no edge.
@@ -149,6 +167,30 @@ fun WallpaperScrim(color: Color, centered: Boolean, modifier: Modifier = Modifie
 // How much of the screen's width and height, at each side, the tint takes to fade out.
 // Left-aligned lists: a short fade on the left, so the tint still reaches the icons and names
 // there, and a long, gentle one to the right, where there's little but the ends of the names.
+/**
+ * How much more colourful and brighter the dark overlay is than the deepest accent tone, and
+ * how opaque.
+ */
+private const val DarkScrimSaturation = 3f
+private const val DarkScrimBrightness = 1.4f
+private const val DarkScrimAlpha = 0.72f
+
+/** How much more colourful the light overlay is than the lightest accent tone, and how opaque. */
+private const val LightScrimSaturation = 2f
+private const val LightScrimAlpha = 0.72f
+
+/**
+ * This colour with its saturation multiplied by [factor] and its brightness by [brightness]
+ * (each up to full), keeping its hue.
+ */
+private fun Color.saturated(factor: Float, brightness: Float = 1f): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(toArgb(), hsv)
+    hsv[1] = (hsv[1] * factor).coerceAtMost(1f)
+    hsv[2] = (hsv[2] * brightness).coerceAtMost(1f)
+    return Color(android.graphics.Color.HSVToColor(hsv))
+}
+
 private const val ScrimFadeLeft = 0.22f
 private const val ScrimFadeRight = 0.55f
 // Centred lists: the same on both sides, gentle, as the names sit in the middle.
