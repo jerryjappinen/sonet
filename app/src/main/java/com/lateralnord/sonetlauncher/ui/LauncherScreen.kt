@@ -568,6 +568,8 @@ fun LauncherScreen(
             Modifier
                 .fillMaxSize()
                 .onSizeChanged { screenHeight = it.height; screenWidth = it.width }
+                // Behind the sheet, out of reach of screen readers too, as of fingers.
+                .then(if (sheetWidgetSlot != null) Modifier.clearAndSetSemantics {} else Modifier)
                 // While a widget shows its resize frame, touching anywhere else puts the frame
                 // away. The touch itself still does what it would (scroll, open an app...).
                 .pointerInput(resizingWidget) {
@@ -981,7 +983,6 @@ fun LauncherScreen(
             onHideStatusBarChange = actions::setHideStatusBar,
             coloredIcons = coloredIcons,
             onColoredIconsChange = actions::setColoredIcons,
-            darkStatusBarIcons = contrast.darkText,
             onChangeWallpaper = { openWallpaperSettings(context) },
             onChangeFontSize = { openFontSizeSettings(context) },
             widgetHost = widgetHost,

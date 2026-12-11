@@ -1,14 +1,14 @@
 package com.lateralnord.sonetlauncher.ui
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import android.appwidget.AppWidgetProviderInfo
 import com.lateralnord.sonetlauncher.system.WidgetHost
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -17,7 +17,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
@@ -47,20 +46,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.res.painterResource
@@ -70,15 +67,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
-import androidx.compose.runtime.SideEffect
-import androidx.core.view.WindowInsetsControllerCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowCompat
-import androidx.compose.ui.window.DialogWindowProvider
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.focus.FocusRequester
@@ -91,7 +80,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.graphics.Color
 import com.lateralnord.sonetlauncher.R
 import com.lateralnord.sonetlauncher.data.AppEntry
 
@@ -219,7 +207,8 @@ fun GroupNameDialog(
 
 /**
  * The home screen's sheet, from a long press on empty space: widgets to add, then the launcher
- * preferences. A bottom sheet only as tall as its contents, with no dimming behind it, so each
+ * preferences. A bottom sheet that first opens part way, to halfway down the style buttons, and
+ * opens fully when dragged up. No dimming behind it, so each
  * choice shows on the home screen right away. Choices apply (and are saved) as soon as they're
  * picked. Picking a widget, or Hidden apps, slides the sheet away first. Swiping the sheet
  * down, tapping the home screen above it, or Back closes it.
@@ -236,8 +225,6 @@ fun LauncherPreferencesSheet(
     // Only offered with "Left with icons", the one style that shows icons.
     coloredIcons: Boolean,
     onColoredIconsChange: (Boolean) -> Unit,
-    // Whether the home screen's text is dark (a light wallpaper): the status bar icons match it.
-    darkStatusBarIcons: Boolean,
     // Open the system's own settings for these.
     onChangeWallpaper: () -> Unit,
     onChangeFontSize: () -> Unit,
@@ -247,48 +234,31 @@ fun LauncherPreferencesSheet(
     onShowHiddenApps: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
-    // Slides the sheet away, then does [then] (which closes it for good).
-    fun closeThen(then: () -> Unit) {
-        scope.launch { sheetState.hide() }.invokeOnCompletion { then() }
-    }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        scrimColor = Color.Transparent,
-        // No handle line: the sheet can still be dragged down anywhere to close it.
-        dragHandle = null,
+    PeekingSheet(
+        onDismiss = onDismiss,
+        shape = RoundedCornerShape(topStart = SheetCornerRadius, topEnd = SheetCornerRadius),
     ) {
-        // The sheet has a window of its own, which shows the status bar unless told otherwise:
-        // follow the "Status bar" setting here too, so the change shows while the sheet is open.
-        val view = LocalView.current
-        // That window also colours the status bar icons by the system's dark mode; above this
-        // sheet they sit on the wallpaper, so they follow the home screen's text instead. Set
-        // after every update, since the sheet resets it when it updates.
-        SideEffect {
-            val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = darkStatusBarIcons
-        }
-        LaunchedEffect(hideStatusBar) {
-            val window = (view.parent as? DialogWindowProvider)?.window ?: return@LaunchedEffect
-            val controller = WindowCompat.getInsetsController(window, view)
-            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            if (hideStatusBar) controller.hide(WindowInsetsCompat.Type.statusBars())
-            else controller.show(WindowInsetsCompat.Type.statusBars())
-        }
-        // Scrolls if it doesn't fit: in landscape, or with large text.
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            // Widgets first, in rows that scroll sideways to the sheet's edges, set apart from the
-            // preferences below.
-            Spacer(Modifier.height(SheetTopGap))
-            WidgetShelf(
-                host = widgetHost,
-                onPick = { info -> closeThen { onPickWidget(info) } },
-                contentPadding = PaddingValues(horizontal = SheetMargin - WidgetShelfInset),
-            )
-            Spacer(Modifier.height(WidgetsGap))
-            Column(Modifier.padding(start = SheetMargin, end = SheetMargin, bottom = 24.dp)) {
+        // Widgets first, in rows that scroll sideways to the sheet's edges, set apart from the
+        // preferences below.
+        Spacer(Modifier.height(SheetTopGap))
+        WidgetShelf(
+            host = widgetHost,
+            onPick = { info -> closeThen { onPickWidget(info) } },
+            contentPadding = PaddingValues(horizontal = SheetMargin - WidgetShelfInset),
+        )
+        Spacer(Modifier.height(WidgetsGap))
+        // Part way open, a single "more" pill stands in for the preferences: tapping it, or
+        // dragging the sheet up, opens the sheet fully and shows them. They're laid out all the
+        // same (unseen), so the sheet knows how tall it is when fully open.
+        val optionsShown by animateFloatAsState(if (expanded) 1f else 0f, label = "options")
+        Box {
+            Column(
+                Modifier
+                    .padding(start = SheetMargin, end = SheetMargin, bottom = SheetBottomGap)
+                    .graphicsLayer { alpha = optionsShown }
+                    // Out of reach while the "more" pill stands in for them.
+                    .then(if (expanded) Modifier else Modifier.clearAndSetSemantics {}),
+            ) {
                 // App list style: one round button per style, side by side and centred, each
                 // showing its layout. The pills below are as far from them as they are apart.
                 Row(
@@ -329,25 +299,40 @@ fun LauncherPreferencesSheet(
                             onCheckedChange = onColoredIconsChange,
                         )
                     }
-                    // Elsewhere: the hidden apps, and the system settings that change how the home
-                    // screen looks. Pills like the settings (never "on").
+                    // Elsewhere: the system settings that change how the home screen looks, then the
+                    // hidden apps. Pills like the settings (never "on").
+                    PillButton(stringResource(R.string.change_wallpaper), onChangeWallpaper)
+                    PillButton(stringResource(R.string.change_font_size), onChangeFontSize)
                     onShowHiddenApps?.let { show ->
                         PillButton(stringResource(R.string.hidden_apps)) { closeThen(show) }
                     }
-                    PillButton(stringResource(R.string.change_wallpaper), onChangeWallpaper)
-                    PillButton(stringResource(R.string.change_font_size), onChangeFontSize)
                 }
+            }
+            if (optionsShown < 1f) {
+                // Above the options, so they can't be touched while unseen.
+                Box(Modifier.matchParentSize().pointerInput(Unit) {})
+                MorePill(
+                    onClick = ::expand,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = OptionGap)
+                        // The sheet first opens to just below this.
+                        .peekUpTo(space = SheetBottomGap)
+                        .graphicsLayer { alpha = 1f - optionsShown },
+                )
             }
         }
     }
 }
 
 private val SheetMargin = 24.dp
+private val SheetBottomGap = 24.dp
+private val SheetCornerRadius = 44.dp
 // Each widget's preview has this much space round it in its cell: the shelf starts this much
 // further out, so the previews themselves line up with the rest of the sheet.
 private val WidgetShelfInset = 8.dp
 // Above the widgets (where the drag handle used to be), and between them and the preferences.
-private val SheetTopGap = 16.dp
+private val SheetTopGap = 24.dp
 private val WidgetsGap = 24.dp
 /** Space between the sheet's option buttons and pills, side by side and from row to row. */
 private val OptionGap = 8.dp
@@ -372,7 +357,7 @@ private fun StyleButton(icon: Int, label: String, selected: Boolean, onClick: ()
     val content by animateColorAsState(if (selected) colors.onPrimary else colors.onSurfaceVariant, label = "styleButtonIcon")
     Box(
         modifier
-            .size(56.dp)
+            .size(52.dp)
             .clip(CircleShape)
             .background(container)
             .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
@@ -414,19 +399,49 @@ private fun PillButton(label: String, onClick: () -> Unit) = Pill(
  * (its tap handling) goes inside the pill's shape, so the ripple is clipped to it.
  */
 @Composable
-private fun Pill(label: String, on: Boolean, interaction: Modifier) {
+private fun Pill(label: String, on: Boolean, interaction: Modifier) = Pill(on, interaction) { color ->
+    Text(label, style = MaterialTheme.typography.labelLarge, color = color, maxLines = 1)
+}
+
+/**
+ * A pill with any [content], given the colour to draw it in. [modifier] goes inside the pill's
+ * shape (for tap handling, so the ripple is clipped to it).
+ */
+@Composable
+private fun Pill(on: Boolean, modifier: Modifier = Modifier, content: @Composable (Color) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val container by animateColorAsState(if (on) colors.primary else colors.surfaceContainerHighest, label = "pill")
-    val content by animateColorAsState(if (on) colors.onPrimary else colors.onSurfaceVariant, label = "pillLabel")
+    val contentColor by animateColorAsState(if (on) colors.onPrimary else colors.onSurfaceVariant, label = "pillLabel")
     Box(
         modifier = Modifier
             .heightIn(min = 36.dp)
             .clip(CircleShape)
             .background(container)
-            .then(interaction)
+            .then(modifier)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = content, maxLines = 1)
+        content(contentColor)
     }
 }
+
+/** A pill showing an ellipsis, as three dots, for more options. */
+@Composable
+private fun MorePill(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.more_options)
+    Box(modifier) {
+        Pill(
+            on = false,
+            modifier = Modifier
+                .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+                .semantics { contentDescription = label },
+        ) { color ->
+            Row(horizontalArrangement = Arrangement.spacedBy(MoreDotGap)) {
+                repeat(3) { Box(Modifier.size(MoreDotSize).background(color, CircleShape)) }
+            }
+        }
+    }
+}
+
+private val MoreDotSize = 5.dp
+private val MoreDotGap = 4.dp

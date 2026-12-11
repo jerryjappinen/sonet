@@ -57,6 +57,7 @@ import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.lateralnord.sonetlauncher.data.AppListStyle
 import androidx.compose.ui.unit.coerceAtMost
@@ -85,6 +86,7 @@ import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import kotlin.math.abs
+import kotlin.math.ceil
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -100,8 +102,17 @@ import com.lateralnord.sonetlauncher.system.WidgetView
 // Widgets are a little wider than the app names, and set apart from the rows around them.
 private val WidgetHorizontalPadding = 20.dp
 val WidgetVerticalPadding = 16.dp
-// Height of one row of a widget's size in home screen cells, as the stock launcher roughly uses.
-private val CellHeight = 80.dp
+// Home screen cell sizes, by Android's widget sizing guide for phones in portrait: n cells
+// take n * cell - 16dp.
+private val CellHeight = 118.dp
+private val CellWidth = 100.dp
+private val CellInset = 16.dp
+
+/** How many cells a widget needs to be at least [size]. */
+private fun cellsFor(size: Dp, cell: Dp): Int = ceil((size + CellInset) / cell).toInt().coerceAtLeast(1)
+
+/** The size of [cells] cells together. */
+private fun cellsSize(cells: Int, cell: Dp): Dp = cell * cells - CellInset
 private val MinWidgetHeight = 56.dp
 private const val PressedScale = 0.97f
 
@@ -437,12 +448,17 @@ private fun widgetWidthRange(info: AppWidgetProviderInfo, available: Dp): Closed
 fun canResizeVertically(info: AppWidgetProviderInfo): Boolean =
     info.resizeMode and AppWidgetProviderInfo.RESIZE_VERTICAL != 0
 
-/** The widget's default height: what it asks for at least, or its default number of rows. */
+/**
+ * The widget's default height: as many launcher rows as it takes. Widgets are designed for
+ * launcher cells, and laid out any shorter their content gets cut off.
+ */
 @Composable
 private fun defaultWidgetHeight(info: AppWidgetProviderInfo): Dp {
     val density = LocalDensity.current
     val minimum = with(density) { info.minHeight.toDp() }
-    val fromCells = CellHeight * info.targetCellHeight
+    val rows = if (info.targetCellHeight > 0) info.targetCellHeight else cellsFor(minimum, CellHeight)
+    // One-row widgets (search bars and the like) are made to fit their minimum height.
+    val fromCells = if (rows > 1) cellsSize(rows, CellHeight) else 0.dp
     return maxOf(minimum, fromCells, MinWidgetHeight)
 }
 
@@ -546,39 +562,59 @@ private fun WidgetPreviewItem(choice: WidgetChoice, host: WidgetHost, onClick: (
     BoxWithConstraints(
         Modifier
             .size(ShelfCellWidth, ShelfCellHeight)
-            .clip(RoundedCornerShape(corner + 8.dp))
+            .clip(RoundedCornerShape(corner))
             .clickable(onClick = onClick)
             // Read out as the widget's name, not as whatever the preview happens to show.
-            .clearAndSetSemantics { contentDescription = choice.label; role = Role.Button }
-            .padding(8.dp),
+            .clearAndSetSemantics { contentDescription = choice.label; role = Role.Button },
         contentAlignment = Alignment.Center,
     ) {
         // As wide as it asks to be, by default; never wider than the home screen.
-        val wanted = maxOf(with(density) { info.minWidth.toDp() }, CellWidth * info.targetCellWidth)
-        val width = if (wanted > 0.dp) wanted.coerceAtMost(screenWidth) else screenWidth
+        val minimumWidth = with(density) { info.minWidth.toDp() }
+        val columns = if (info.targetCellWidth > 0) info.targetCellWidth else cellsFor(minimumWidth, CellWidth)
+        val wanted = maxOf(minimumWidth, cellsSize(columns, CellWidth))
+        val homeWidth = if (wanted > 0.dp) wanted.coerceAtMost(screenWidth) else screenWidth
+        // The widget, made once, and how big its content wants to be at that size: some draw
+        // at a fixed size larger than what launchers give them, and would be cut off.
+        val hostView = remember(choice) {
+            (preview as? WidgetPreview.Layout)?.let { layout ->
+                AppWidgetHostView(context).apply {
+                    setPadding(0, 0, 0, 0)
+                    setAppWidget(View.NO_ID, info)
+                    // Its size, as on the home screen, so a layout made for several sizes shows
+                    // the one that fits.
+                    updateAppWidgetSize(Bundle(), listOf(SizeF(homeWidth.value, height.value)))
+                    updateAppWidget(layout.views)
+                    // Only a picture: the sheet takes every touch.
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                }
+            }
+        }
+        val natural = remember(hostView) {
+            hostView?.let {
+                val unspecified = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                runCatching { it.measure(unspecified, unspecified) }
+                with(density) { DpSize(it.measuredWidth.toDp(), it.measuredHeight.toDp()) }
+            }
+        }
+        // Laid out at least as big as its content wants, then scaled down. Within reason: some
+        // content wants to be far wider than any screen (a line of text that would wrap or be
+        // cut short), and then the home screen's width will do. Lists want to be as tall as all
+        // their items, and are cut off on the home screen anyway: never taller than wide.
+        val naturalWidth = natural?.width?.takeIf { it <= screenWidth * 1.5f }
+        val width = maxOf(homeWidth, naturalWidth ?: 0.dp)
+        val layoutHeight = maxOf(height, natural?.height?.coerceAtMost(width) ?: 0.dp)
         // Shrunk to fit the cell, never enlarged.
-        val scale = minOf(1f, maxWidth / width, maxHeight / height)
+        val scale = minOf(1f, maxWidth / width, maxHeight / layoutHeight)
         when (preview) {
-            is WidgetPreview.Layout -> Box(Modifier.size(width * scale, height * scale), contentAlignment = Alignment.Center) {
+            is WidgetPreview.Layout -> Box(Modifier.size(width * scale, layoutHeight * scale), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier
                         // Laid out full size, then drawn smaller.
-                        .requiredSize(width, height)
+                        .requiredSize(width, layoutHeight)
                         .graphicsLayer { scaleX = scale; scaleY = scale }
                         .clip(RoundedCornerShape(corner))
                 ) {
-                AndroidView(
-                    factory = { ctx ->
-                        AppWidgetHostView(ctx).apply {
-                            setPadding(0, 0, 0, 0)
-                            setAppWidget(View.NO_ID, info)
-                            updateAppWidget(preview.views)
-                            // Only a picture: the sheet takes every touch.
-                            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                AndroidView(factory = { hostView!! }, modifier = Modifier.fillMaxSize())
                 }
                 // Above the widget's own views, so a tap picks the widget instead of reaching them.
                 Box(Modifier.matchParentSize().pointerInput(Unit) {})
@@ -596,9 +632,7 @@ private fun WidgetPreviewItem(choice: WidgetChoice, host: WidgetHost, onClick: (
     }
 }
 
-/** The width of one home screen cell, for widgets that size themselves in cells. */
-private val CellWidth = 80.dp
-// One widget's cell in the shelf (its preview is scaled to fit inside, less 8dp padding).
+// One widget's cell in the shelf (its preview is scaled to fit inside).
 // Narrow enough that on a phone a third column peeks in, showing that the shelf scrolls.
 private val ShelfCellWidth = 152.dp
 private val ShelfCellHeight = 140.dp

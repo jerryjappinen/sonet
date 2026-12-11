@@ -23,6 +23,7 @@
     <string name="hide_app">Hide app</string>
     <string name="unhide_app">Unhide app</string>
     <string name="hidden_apps">Hidden apps</string>
+    <string name="more_options">More options</string>
     <string name="no_widgets">No widgets available</string>
     <string name="remove_widget">Remove widget</string>
     <!-- For screen readers and other assistive tech only: never shown on screen. -->
