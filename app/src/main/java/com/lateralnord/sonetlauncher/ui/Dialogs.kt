@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -259,6 +260,9 @@ fun LauncherPreferencesSheet(
         scrimColor = Color.Transparent,
         // No handle line: the sheet can still be dragged down anywhere to close it.
         dragHandle = null,
+        // Rounder than the default. The sheet clips its content to this shape, so the
+        // widgets scrolling sideways and the content scrolling up stay inside it.
+        shape = RoundedCornerShape(topStart = SheetCornerRadius, topEnd = SheetCornerRadius),
     ) {
         // The sheet has a window of its own, which shows the status bar unless told otherwise:
         // follow the "Status bar" setting here too, so the change shows while the sheet is open.
@@ -343,6 +347,7 @@ fun LauncherPreferencesSheet(
 }
 
 private val SheetMargin = 24.dp
+private val SheetCornerRadius = 44.dp
 // Each widget's preview has this much space round it in its cell: the shelf starts this much
 // further out, so the previews themselves line up with the rest of the sheet.
 private val WidgetShelfInset = 8.dp
