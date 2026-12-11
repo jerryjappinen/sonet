@@ -9,6 +9,7 @@ import com.lateralnord.sonetlauncher.data.AppEntry
 import com.lateralnord.sonetlauncher.data.AppListStyle
 import com.lateralnord.sonetlauncher.data.AppRepository
 import com.lateralnord.sonetlauncher.data.AppSections
+import com.lateralnord.sonetlauncher.data.ButtonSlotsStore
 import com.lateralnord.sonetlauncher.data.DefaultApps
 import com.lateralnord.sonetlauncher.data.Divider
 import com.lateralnord.sonetlauncher.data.SectionLayout
@@ -24,6 +25,7 @@ import com.lateralnord.sonetlauncher.data.WidgetSlot
 import com.lateralnord.sonetlauncher.data.WidgetStore
 import com.lateralnord.sonetlauncher.system.WidgetHost
 import com.lateralnord.sonetlauncher.data.partitionApps
+import com.lateralnord.sonetlauncher.data.withAppInSlot
 import com.lateralnord.sonetlauncher.ui.LauncherActions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -52,6 +54,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val hiddenStore = HiddenAppsStore(application)
     private val preferencesStore = LauncherPreferencesStore(application)
     private val widgetStore = WidgetStore(application)
+    private val slotsStore = ButtonSlotsStore(application)
     val widgetHost = WidgetHost(application)
 
     /** Widgets on the home screen, in order; see [WidgetSlot] for where each sits. */
@@ -71,9 +74,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val sections: StateFlow<AppSections> =
         combine(
             apps.filterNotNull(), groupStore.groups, dividerStore.layout, hiddenStore.hidden,
-        ) { apps, groups, layout, hidden ->
+            // Not before the slots are first filled, so the camera doesn't flash up in the list.
+            slotsStore.slots.filterNotNull(),
+        ) { apps, groups, layout, hidden, slots ->
             val collator = Collator.getInstance().apply { strength = Collator.PRIMARY }
-            partitionApps(apps, groups, layout, hidden, collator::compare)
+            partitionApps(apps, groups, layout, hidden, slots, collator::compare)
         }.stateIn(viewModelScope, SharingStarted.Eagerly, AppSections())
 
     init {
@@ -87,6 +92,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         // is known.
         viewModelScope.launch {
             val installed = apps.filterNotNull().first()
+            // The round buttons start with the camera at the bottom and a wallet app above it,
+            // as they were before they could be chosen.
+            fun keyOf(packageName: String?) = installed.apps.firstOrNull { it.packageName == packageName }?.key
+            slotsStore.seedOnce(listOfNotNull(keyOf(installed.buttons.cameraPackage), keyOf(installed.buttons.walletPackage)))
             val firstRun = !groupStore.defaultsSeeded
             hiddenStore.hideDefaultsOnce(
                 installed.apps.filter { it.packageName in DefaultApps.HIDDEN_PACKAGES }.map { it.key }
@@ -137,6 +146,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     override fun addToGroup(groupId: String, app: AppEntry) {
         groupStore.addMember(groupId, app.key)
     }
+
+    override fun placeInSlot(app: AppEntry, slot: Int) {
+        // A hidden app dragged onto a button is unhidden, so it goes to the main list when it
+        // leaves the button again.
+        if (app.key in hiddenStore.hidden.value) hiddenStore.setHidden(app.key, false)
+        slotsStore.save(currentSlots().withAppInSlot(app.key, slot))
+    }
+
+    override fun removeFromSlots(app: AppEntry) = slotsStore.save(currentSlots() - app.key)
+
+    /** The slots as shown: without apps that are no longer installed. */
+    private fun currentSlots(): List<String> = sections.value.buttons.map { it.key }
 
     override fun setHidden(app: AppEntry, hidden: Boolean) {
         hiddenStore.setHidden(app.key, hidden)

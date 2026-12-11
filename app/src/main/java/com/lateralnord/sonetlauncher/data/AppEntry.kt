@@ -22,15 +22,13 @@ data class AppEntry(
     val packageName: String get() = component.packageName
 }
 
-/** Apps that have their own floating button, and are therefore left out of the list. */
+/**
+ * The camera and wallet apps the launcher found: what the round buttons hold to begin with
+ * (see [ButtonSlotsStore.seedOnce]).
+ */
 data class ButtonApps(
     val cameraPackage: String? = null,
     val walletPackage: String? = null,
-    /** Google Wallet's own icon, as a glyph like the list's icons, when that's the wallet app. */
-    val walletIcon: ImageBitmap? = null,
-    /** The camera and wallet apps' own coloured icons, only loaded with "Colored icons" on. */
-    val cameraColoredIcon: ImageBitmap? = null,
-    val walletColoredIcon: ImageBitmap? = null,
 ) {
     val packages: Set<String> get() = setOfNotNull(cameraPackage, walletPackage)
 }
@@ -61,7 +59,8 @@ data class AppSections(
     val groups: List<GroupSection> = emptyList(),
     /** Apps the user hid, alphabetically. Shown only on request. */
     val hidden: List<AppEntry> = emptyList(),
-    val buttons: ButtonApps = ButtonApps(),
+    /** Apps on the round buttons, from the bottom up (see [ButtonSlotsStore]). */
+    val buttons: List<AppEntry> = emptyList(),
 ) {
     val mainApps: List<AppEntry> get() = main.flatMap { it.apps }
 
@@ -70,7 +69,8 @@ data class AppSections(
 
 /**
  * Splits apps into the main list and the user's groups.
- * - Apps with a floating button ([ButtonApps]) aren't listed at all.
+ * - Apps on a round button ([slotKeys], from the bottom up) aren't listed at all, not even as
+ *   hidden. They keep their section and group, so taking one off a button puts it back there.
  * - Apps in a group aren't in the main list.
  * - Hidden apps ([hiddenKeys]) are in neither, only in [AppSections.hidden]. They keep their
  *   section, so unhiding puts them back there.
@@ -88,11 +88,15 @@ fun partitionApps(
     groups: List<AppGroup>,
     layout: SectionLayout,
     hiddenKeys: Set<String>,
+    slotKeys: List<String>,
     nameOrder: Comparator<String>,
 ): AppSections {
-    val buttonPackages = installed.buttons.packages
+    val byKey = installed.apps.associateBy { it.key }
+    // An app no longer installed leaves its slot, and the ones above it move down.
+    val buttons = slotKeys.mapNotNull { byKey[it] }
+    val onButtons = buttons.mapTo(HashSet()) { it.key }
     val (hidden, apps) = installed.apps
-        .filter { it.packageName !in buttonPackages }
+        .filter { it.key !in onButtons }
         .partition { it.key in hiddenKeys }
     val visibleKeys = apps.mapTo(HashSet()) { it.key }
     val shownGroups = groups.filter { g -> g.members.count { it in visibleKeys } >= GroupStore.MIN_MEMBERS }
@@ -112,5 +116,5 @@ fun partitionApps(
     val mainSections = (listOf(null) + dividers.indices).mapNotNull { i ->
         bySection[i]?.let { MainSection(i?.let { dividers[it].id }, it) }
     }
-    return AppSections(main = mainSections, groups = sections, hidden = hidden, buttons = installed.buttons)
+    return AppSections(main = mainSections, groups = sections, hidden = hidden, buttons = buttons)
 }

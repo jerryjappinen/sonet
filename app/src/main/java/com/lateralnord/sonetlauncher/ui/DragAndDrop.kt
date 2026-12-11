@@ -22,8 +22,10 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import com.lateralnord.sonetlauncher.data.AppEntry
 
-/** Something an app can be dropped on in the main list. */
+/** Something an app can be dropped on: in the main list, or a round button's slot. */
 sealed interface DropTarget {
+    /** A round button's slot in the bottom right corner, from the bottom (0) up. */
+    data class Slot(val index: Int) : DropTarget
     data class App(val key: String) : DropTarget
     data class Group(val id: String) : DropTarget
     /** A main-list section, by the id of the divider above it (null for the first section). */
@@ -65,14 +67,19 @@ class DragState(private val moveThresholdPx: Float) {
 
     private var start = Offset.Zero
     private var ownSection: DropTarget? = null
+    private var slotsOnly = false
     private val bounds = HashMap<DropTarget, Rect>()
     private val edgeTargets = HashMap<DropTarget, DropTarget>()
 
-    /** Starts dragging [app], which currently sits in [section]. */
-    fun start(app: AppEntry, position: Offset, section: DropTarget.Section?) {
+    /**
+     * Starts dragging [app], which currently sits in [section]. With [slotsOnly] (a hidden app),
+     * only the round buttons' slots count as targets: the list doesn't make room for it.
+     */
+    fun start(app: AppEntry, position: Offset, section: DropTarget.Section?, slotsOnly: Boolean = false) {
         cancel()
         dragging = app
         ownSection = section
+        this.slotsOnly = slotsOnly
         targetSection = section
         start = position
         pointer = position
@@ -98,7 +105,9 @@ class DragState(private val moveThresholdPx: Float) {
         }
         hovered = null
         val self = DropTarget.App(app.key)
-        val (target, rect) = bounds.entries.firstOrNull { (_, rect) -> rect.contains(pointer) }
+        // The round buttons float over the list, so their slots come first.
+        val (target, rect) = bounds.entries.firstOrNull { (target, rect) -> target is DropTarget.Slot && rect.contains(pointer) }
+            ?: bounds.entries.firstOrNull { (_, rect) -> !slotsOnly && rect.contains(pointer) }
             ?: return
         val edge = edgeTargets[target]
         val margin = rect.height / 4
@@ -124,6 +133,7 @@ class DragState(private val moveThresholdPx: Float) {
     fun cancel() {
         dragging = null
         ownSection = null
+        slotsOnly = false
         targetSection = null
         moved = false
         hovered = null

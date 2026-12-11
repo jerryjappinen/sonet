@@ -1,5 +1,15 @@
 package com.lateralnord.sonetlauncher.ui
 
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.lateralnord.sonetlauncher.data.BUTTON_SLOTS
+import androidx.compose.runtime.key
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.foundation.border
+import androidx.compose.ui.layout.boundsInRoot
 import android.app.Activity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -41,10 +51,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -62,8 +69,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.animation.animateColorAsState
@@ -87,7 +92,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.colorResource
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -110,10 +114,8 @@ import com.lateralnord.sonetlauncher.data.withAppIn
 import com.lateralnord.sonetlauncher.system.expandNotificationShade
 import com.lateralnord.sonetlauncher.system.launchApp
 import com.lateralnord.sonetlauncher.system.openAppInfo
-import com.lateralnord.sonetlauncher.system.openCamera
 import com.lateralnord.sonetlauncher.system.openFontSizeSettings
 import com.lateralnord.sonetlauncher.system.openWallpaperSettings
-import com.lateralnord.sonetlauncher.system.openWallet
 import com.lateralnord.sonetlauncher.system.uninstallApp
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.isActive
@@ -125,6 +127,8 @@ import kotlin.math.roundToInt
 private val FabAreaHeight = 120.dp
 private val DragIconSize = 48.dp
 private val AutoScrollEdge = 96.dp
+// The round buttons' free slots show while a dragged app is this near them.
+private val SlotRevealDistance = 96.dp
 // How far past a folder popup's edge an app must be dragged to leave the folder.
 private val DragOutMargin = 24.dp
 private val FoldersGap = 24.dp
@@ -191,6 +195,10 @@ interface LauncherActions {
     fun setStrongOverlay(strong: Boolean)
     fun setHideStatusBar(hide: Boolean)
     fun setColoredIcons(colored: Boolean)
+    /** Puts [app] on the round button in [slot] (0 is the bottom); see withAppInSlot. */
+    fun placeInSlot(app: AppEntry, slot: Int)
+    /** Takes [app] off its round button, back to where it was in the list. */
+    fun removeFromSlots(app: AppEntry)
     /** Saves the widgets as given, e.g. after one moved. */
     fun saveWidgets(widgets: List<PlacedWidget>)
     fun removeWidget(id: Int)
@@ -263,6 +271,8 @@ fun LauncherScreen(
     // Positions of the list items that widget drops are measured against.
     val itemBounds = remember { HashMap<String, Rect>() }
     val occupied = remember { OccupiedAreas() }
+    // Where the round buttons (and, while dragging, their free slots) are on screen.
+    var buttonsArea by remember { mutableStateOf(Rect.Zero) }
     // The finger that opened a long-press menu is still down (see LocalMenuFingerDown).
     var fingerDown by remember { mutableStateOf(false) }
     // Just dropped: shown until the saved sections come back, so the list doesn't flicker.
@@ -327,6 +337,7 @@ fun LauncherScreen(
 
     fun onDrop(app: AppEntry, target: DropTarget?) {
         when (target) {
+            is DropTarget.Slot -> actions.placeInSlot(app, target.index)
             is DropTarget.App -> sections.mainApps.firstOrNull { it.key == target.key }
                 ?.let { nameDialog = NameDialog.Create(listOf(app, it)) }
             is DropTarget.Group -> actions.addToGroup(target.id, app)
@@ -343,10 +354,12 @@ fun LauncherScreen(
      * An app dragged out of folder [groupId] and dropped: the same as dropping a main-list
      * app, except that it leaves the folder. Dropped on nothing in particular, it just
      * leaves the folder. The new sections are saved before the app leaves the folder, so it
-     * appears straight in its new place.
+     * appears straight in its new place. On a round button's slot, it keeps its folder, to
+     * return to when it leaves the button. [groupId] null: not from a folder (see onDropFromButton).
      */
-    fun onDropFromFolder(app: AppEntry, groupId: String, target: DropTarget?) {
+    fun onDropFromFolder(app: AppEntry, groupId: String?, target: DropTarget?) {
         when (target) {
+            is DropTarget.Slot -> actions.placeInSlot(app, target.index)
             is DropTarget.App -> sections.mainApps.firstOrNull { it.key == target.key }
                 ?.let { nameDialog = NameDialog.Create(listOf(app, it)) }
             is DropTarget.Group -> if (target.id != groupId) actions.addToGroup(target.id, app)
@@ -363,6 +376,23 @@ fun LauncherScreen(
                 actions.removeFromGroup(app)
             }
             null -> actions.removeFromGroup(app)
+        }
+    }
+
+    /**
+     * An app dragged off its round button and dropped: onto a slot, it moves there (swapping
+     * with the app there). Anywhere else it leaves the buttons: dropped on nothing in
+     * particular, back to where it was before (its folder, if that still exists); on a place
+     * in the list or a folder, there, as if dragged out of a folder.
+     */
+    fun onDropFromButton(app: AppEntry, target: DropTarget?) {
+        when (target) {
+            is DropTarget.Slot -> actions.placeInSlot(app, target.index)
+            null -> actions.removeFromSlots(app)
+            else -> {
+                actions.removeFromSlots(app)
+                onDropFromFolder(app, groupId = null, target)
+            }
         }
     }
 
@@ -395,7 +425,10 @@ fun LauncherScreen(
         val edge = with(density) { AutoScrollEdge.toPx() }
         while (isActive && (drag.moved || widgetDragMoved)) {
             val y = if (widgetDragMoved) widgetPointerY else drag.pointer.y
+            // Not while an app is held over the round buttons' slots, near the bottom edge.
+            val overButtons = !widgetDragMoved && buttonsArea.contains(drag.pointer)
             val speed = when {
+                overButtons -> 0f
                 y < edge -> -(edge - y) / edge
                 y > screenHeight - edge -> (y - (screenHeight - edge)) / edge
                 else -> 0f
@@ -760,28 +793,59 @@ fun LauncherScreen(
 
             }
 
+            // The round buttons, from the bottom up. While an app is dragged, the free slots are
+            // there too, showing once the finger nears the corner.
+            val appDragged = drag.dragging != null && drag.moved
+            val nearButtons = appDragged && buttonsArea.inflate(with(density) { SlotRevealDistance.toPx() }).contains(drag.pointer)
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
-                    .padding(end = RowHorizontalPadding - FabNudge, bottom = 24.dp - FabNudge),
+                    .padding(end = RowHorizontalPadding - FabNudge, bottom = 24.dp - FabNudge)
+                    .onGloballyPositioned { buttonsArea = it.boundsInRoot() },
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 horizontalAlignment = Alignment.End,
             ) {
-                // Each button only appears when its app exists; that app is then left out of the list.
-                // With "Colored icons", the camera and wallet apps' own icons, in their colours.
-                val useColoredIcons = LocalColoredIcons.current
-                sections.buttons.walletPackage?.let { wallet ->
-                    // Google Wallet's own icon if it's the wallet app, otherwise Sonet's wallet icon.
-                    val colored = sections.buttons.walletColoredIcon?.takeIf { useColoredIcons }
-                    val icon = (colored ?: sections.buttons.walletIcon)?.let { remember(it) { BitmapPainter(it) } }
-                        ?: painterResource(R.drawable.ic_wallet)
-                    RoundButton(icon, stringResource(R.string.open_wallet), colored = colored != null, darkText = contrast.darkText, glow = scrim, Modifier.homeContent(folderShown, homeFade)) { openWallet(context, wallet) }
-                }
-                if (sections.buttons.cameraPackage != null) {
-                    val colored = sections.buttons.cameraColoredIcon?.takeIf { useColoredIcons }
-                    val icon = colored?.let { remember(it) { BitmapPainter(it) } } ?: painterResource(R.drawable.ic_camera)
-                    RoundButton(icon, stringResource(R.string.open_camera), colored = colored != null, darkText = contrast.darkText, glow = scrim, Modifier.homeContent(folderShown, homeFade)) { openCamera(context) }
+                val slots = if (appDragged) BUTTON_SLOTS else sections.buttons.size
+                for (slot in slots - 1 downTo 0) {
+                    val app = sections.buttons.getOrNull(slot)
+                    // Keyed by app, so a button being dragged keeps its gesture when the free
+                    // slots appear above it (or the buttons move).
+                    key(app?.key ?: "free-slot-$slot") {
+                    val target = DropTarget.Slot(slot)
+                    val slotModifier = Modifier
+                        .homeContent(folderShown, homeFade)
+                        .dropTarget(drag, target)
+                    if (app == null) {
+                        EmptySlot(
+                            visible = nearButtons,
+                            highlighted = drag.hovered == target,
+                            color = wallpaperStyle.text,
+                            modifier = slotModifier,
+                        )
+                    } else {
+                            AppButton(
+                                app = app,
+                                darkText = contrast.darkText,
+                                glow = scrim,
+                                highlighted = drag.hovered == target && drag.dragging?.key != app.key,
+                                dimmed = drag.dragging?.key == app.key && drag.moved,
+                                // Hold and drag: onto another slot to move it there, or anywhere
+                                // else to take it off (into the list, or the folder it's dropped on).
+                                gestures = Modifier.longPressDrag(
+                                    key = app.key,
+                                    onLongPress = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        drag.start(app, it, section = null)
+                                    },
+                                    onDrag = { drag.move(it) },
+                                    onRelease = { drag.finish()?.let { (dropped, target) -> onDropFromButton(dropped, target) } },
+                                    onCancel = { drag.cancel() },
+                                ),
+                                modifier = slotModifier,
+                            ) { launchApp(context, app) }
+                    }
+                    }
                 }
             }
 
@@ -871,7 +935,10 @@ fun LauncherScreen(
     }
 }
 
-/** Shows the open group (or the hidden apps) as a popup; closes itself if the folder disappears (e.g. emptied). */
+/**
+ * Shows the open group (or the hidden apps) as a popup; closes itself if the folder disappears
+ * (e.g. emptied). An app dragged out of it goes to [onDropOut] with its group (null: hidden).
+ */
 @Composable
 private fun FolderPopupHost(
     sections: AppSections,
@@ -881,7 +948,7 @@ private fun FolderPopupHost(
     onClose: () -> Unit,
     actions: LauncherActions,
     drag: DragState,
-    onDropOut: (app: AppEntry, groupId: String, target: DropTarget?) -> Unit,
+    onDropOut: (app: AppEntry, groupId: String?, target: DropTarget?) -> Unit,
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -937,20 +1004,11 @@ private fun FolderPopupHost(
                 title = app.label,
                 style = style,
                 onClick = { onClose(); launchApp(context, app) },
-                gestures = if (group == null) {
-                    Modifier.longPress(
-                        key = app.key,
-                        onLongPress = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            fingerDown = true
-                            openMenu = app.key
-                        },
-                        onEnd = { fingerDown = false },
-                    )
-                } else {
-                    // Hold for the menu; drag clearly out of the panel to take the app out of
-                    // the folder. The panel then fades away and the drag carries on in the
-                    // main list, dropping just as a main-list app would.
+                // Hold for the menu; drag clearly out of the panel to take the app out of the
+                // folder. The panel then fades away and the drag carries on in the main list,
+                // dropping just as a main-list app would. Hidden apps can only be dropped on a
+                // round button's slot (which unhides them).
+                gestures = run {
                     Modifier.longPressDrag(
                         key = app.key,
                         onLongPress = {
@@ -973,7 +1031,7 @@ private fun FolderPopupHost(
                                     draggedOut = true
                                     openMenu = null
                                     haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-                                    drag.start(app, pressedAt, section = null)
+                                    drag.start(app, pressedAt, section = null, slotsOnly = group == null)
                                 }
                             }
                             if (draggedOut) drag.move(it)
@@ -986,7 +1044,10 @@ private fun FolderPopupHost(
                                 val dropped = drag.finish()
                                 draggedOut = false
                                 onClose()
-                                dropped?.let { (dropped, target) -> onDropOut(dropped, group.group.id, target) }
+                                dropped?.let { (dropped, target) ->
+                                    if (group != null) onDropOut(dropped, group.group.id, target)
+                                    else if (target is DropTarget.Slot) onDropOut(dropped, null, target)
+                                }
                             }
                         },
                         onCancel = {
@@ -1051,44 +1112,73 @@ private fun AppMenuItems(app: AppEntry, closeMenu: () -> Unit, hideItem: @Compos
 }
 
 /**
- * A floating button over the wallpaper: a filled circle in Quick Settings' colours (flipped on
- * light wallpapers, see [darkText]) around the icon. With "Shadow" on, a soft [glow] of the
- * overlay's tint sits behind it (clear when the setting is off).
+ * An app's round button over the wallpaper: a filled circle in Quick Settings' colours (flipped
+ * on light wallpapers, see [darkText]) around the app's icon (in its own colours, with "Colored
+ * icons"). With "Shadow" on, a soft [glow] of the overlay's tint sits behind it (clear when the
+ * setting is off). [gestures] (a long press to drag it) go after the tap, so a drag doesn't
+ * also open the app. [highlighted] while another app is held over it; [dimmed] while it's the
+ * one being dragged.
  */
 @Composable
-private fun RoundButton(
-    icon: Painter,
-    description: String,
-    // An app's own coloured icon, drawn as it is rather than in the button's icon colour.
-    colored: Boolean,
+private fun AppButton(
+    app: AppEntry,
     darkText: Boolean,
     glow: Color,
+    highlighted: Boolean,
+    dimmed: Boolean,
+    gestures: Modifier,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    Surface(
-        onClick = onClick,
+    val scale by animateFloatAsState(if (highlighted) SlotHoverScale else 1f, label = "buttonScale")
+    val alpha by animateFloatAsState(if (dimmed) 0.4f else 1f, label = "buttonAlpha")
+    val fill = colorResource(if (darkText) android.R.color.system_accent1_900 else android.R.color.system_accent1_100)
+    val content = colorResource(if (darkText) android.R.color.system_accent1_100 else android.R.color.system_accent1_900)
+    val colored = app.coloredIcon?.takeIf { LocalColoredIcons.current }
+    Box(
         // [modifier] first, so a scale in it (see homeContent) shrinks the button and its glow
         // together, towards the button's own centre.
-        modifier = modifier
+        modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = alpha }
             .wallpaperGlow(glow, RoundButtonSize * 0.85f)
-            .size(RoundButtonSize),
-        shape = CircleShape,
-        // The colours of an enabled tile in Quick Settings: pale with a deep icon. Flipped where
-        // the list's text is dark (on a light wallpaper), so the button stands out there too.
-        color = colorResource(if (darkText) android.R.color.system_accent1_900 else android.R.color.system_accent1_100),
-        contentColor = colorResource(if (darkText) android.R.color.system_accent1_100 else android.R.color.system_accent1_900),
+            .size(RoundButtonSize)
+            .clip(CircleShape)
+            .background(fill)
+            .clickable(role = Role.Button, onClickLabel = app.label, onClick = onClick)
+            .then(gestures),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                icon,
-                contentDescription = description,
-                modifier = Modifier.size(30.dp),
-                tint = if (colored) Color.Unspecified else LocalContentColor.current,
-            )
-        }
+        Image(
+            bitmap = colored ?: app.icon,
+            contentDescription = app.label,
+            modifier = Modifier.size(RoundButtonIconSize),
+            colorFilter = if (colored != null) null else ColorFilter.tint(content),
+        )
     }
 }
+
+/**
+ * A free slot for a round button, shown while an app is dragged near the corner ([visible]):
+ * an outline in the list's text colour, filled in faintly while the app is over it
+ * ([highlighted]).
+ */
+@Composable
+private fun EmptySlot(visible: Boolean, highlighted: Boolean, color: Color, modifier: Modifier = Modifier) {
+    val alpha by animateFloatAsState(if (visible) 1f else 0f, label = "slotAlpha")
+    val scale by animateFloatAsState(if (highlighted) SlotHoverScale else 1f, label = "slotScale")
+    Box(
+        modifier
+            .graphicsLayer { this.alpha = alpha; scaleX = scale; scaleY = scale }
+            .size(RoundButtonSize)
+            .clip(CircleShape)
+            .background(if (highlighted) color.copy(alpha = 0.25f) else Color.Transparent)
+            .border(1.5.dp, color.copy(alpha = 0.7f), CircleShape),
+    )
+}
+
+// How much a slot grows while a dragged app is over it.
+private const val SlotHoverScale = 1.12f
+private val RoundButtonIconSize = 30.dp
 
 // A little larger than a standard 56dp floating button.
 private val RoundButtonSize = 60.dp

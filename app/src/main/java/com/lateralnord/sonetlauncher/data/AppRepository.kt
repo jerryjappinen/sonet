@@ -116,17 +116,11 @@ class AppRepository(
         val walletPackage = DefaultApps.WALLET_PACKAGES.firstOrNull { it in installed }
         val cameraPackage = resolvePackage(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
             ?.takeIf { it in installed }
-        fun coloredIconOf(packageName: String?) = apps.firstOrNull { it.packageName == packageName }?.coloredIcon
         InstalledApps(
             apps = apps,
             buttons = ButtonApps(
                 cameraPackage = cameraPackage,
-                cameraColoredIcon = coloredIconOf(cameraPackage),
-                walletColoredIcon = coloredIconOf(walletPackage),
                 walletPackage = walletPackage,
-                // The button shows Google Wallet's own icon; other wallet apps get Sonet's.
-                walletIcon = apps.takeIf { walletPackage == DefaultApps.GOOGLE_WALLET }
-                    ?.firstOrNull { it.packageName == DefaultApps.GOOGLE_WALLET }?.icon,
             ),
         )
     }

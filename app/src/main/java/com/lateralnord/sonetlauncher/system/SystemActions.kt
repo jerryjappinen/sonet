@@ -1,7 +1,6 @@
 package com.lateralnord.sonetlauncher.system
 
 import android.annotation.SuppressLint
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -9,7 +8,6 @@ import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.net.Uri
-import android.provider.MediaStore
 import android.util.Log
 import android.widget.Toast
 import com.lateralnord.sonetlauncher.R
@@ -52,21 +50,6 @@ fun uninstallApp(context: Context, app: AppEntry) {
     val intent = Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.packageName, null))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     startOrExplain(context, couldNotOpen(context, app)) { context.startActivity(intent) }
-}
-
-fun openCamera(context: Context) {
-    val intent = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    startOrExplain(context, context.getString(R.string.no_camera)) { context.startActivity(intent) }
-}
-
-/** Opens the wallet app the launcher detected (see DefaultApps.WALLET_PACKAGES). */
-fun openWallet(context: Context, packageName: String) {
-    startOrExplain(context, context.getString(R.string.no_wallet)) {
-        val launch = context.packageManager.getLaunchIntentForPackage(packageName)
-            ?: throw ActivityNotFoundException(packageName)
-        context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
 }
 
 /**

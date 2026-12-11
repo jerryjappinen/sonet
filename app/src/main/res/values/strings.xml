@@ -3,10 +3,6 @@
     <string name="more">More</string>
     <string name="app_info">App info</string>
     <string name="uninstall">Uninstall</string>
-    <string name="open_camera">Open camera</string>
-    <string name="open_wallet">Open wallet</string>
-    <string name="no_camera">No camera app found</string>
-    <string name="no_wallet">No wallet app found</string>
     <string name="could_not_open_app">Couldn\'t open %1$s</string>
     <string name="could_not_open_settings">Couldn\'t open settings</string>
     <string name="new_group_title">Name group</string>
