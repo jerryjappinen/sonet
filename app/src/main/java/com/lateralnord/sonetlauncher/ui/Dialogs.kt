@@ -65,7 +65,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.foundation.layout.height
@@ -222,7 +221,7 @@ fun LauncherPreferencesSheet(
     onStrongOverlayChange: (Boolean) -> Unit,
     hideStatusBar: Boolean,
     onHideStatusBarChange: (Boolean) -> Unit,
-    // Only offered with "Left with icons", the one style that shows icons.
+    // Only shown with "Left with icons", the one style that shows icons.
     coloredIcons: Boolean,
     onColoredIconsChange: (Boolean) -> Unit,
     // Open the system's own settings for these.
@@ -287,18 +286,22 @@ fun LauncherPreferencesSheet(
                         checked = !hideStatusBar,
                         onCheckedChange = { onHideStatusBarChange(!it) },
                     )
+                    // Always there, so the pills don't move about when the style changes. Off with
+                    // a style without icons (the setting is kept for when icons come back), and
+                    // turning it on then switches to "Left with icons" too.
+                    PillToggle(
+                        label = stringResource(R.string.colored_icons),
+                        checked = coloredIcons && appListStyle.showsIcons,
+                        onCheckedChange = { on ->
+                            if (on && !appListStyle.showsIcons) onAppListStyleChange(AppListStyle.LeftWithIcons)
+                            onColoredIconsChange(on)
+                        },
+                    )
                     PillToggle(
                         label = stringResource(R.string.strong_overlay),
                         checked = strongOverlay,
                         onCheckedChange = onStrongOverlayChange,
                     )
-                    AnimatedVisibility(visible = appListStyle.showsIcons) {
-                        PillToggle(
-                            label = stringResource(R.string.colored_icons),
-                            checked = coloredIcons,
-                            onCheckedChange = onColoredIconsChange,
-                        )
-                    }
                     // Elsewhere: the system settings that change how the home screen looks, then the
                     // hidden apps. Pills like the settings (never "on").
                     PillButton(stringResource(R.string.change_wallpaper), onChangeWallpaper)
