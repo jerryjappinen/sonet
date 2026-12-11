@@ -891,7 +891,9 @@ fun LauncherScreen(
                     .navigationBarsPadding()
                     .padding(end = RowHorizontalPadding - FabNudge, bottom = 24.dp - FabNudge)
                     .onGloballyPositioned { buttonsArea = it.boundsInRoot() },
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                // Colored icons are smaller than the round buttons, in the same places: closer
+                // together, so they're about as far apart as the buttons look.
+                verticalArrangement = Arrangement.spacedBy(if (LocalColoredIcons.current) ColoredButtonGap else RoundButtonGap),
                 horizontalAlignment = Alignment.End,
             ) {
                 val slots = if (appDragged) BUTTON_SLOTS else sections.buttons.size
@@ -1278,3 +1280,5 @@ private val ColoredButtonSize = 48.dp
 
 // A little larger than a standard 56dp floating button.
 private val RoundButtonSize = 60.dp
+private val RoundButtonGap = 16.dp
+private val ColoredButtonGap = 6.dp
