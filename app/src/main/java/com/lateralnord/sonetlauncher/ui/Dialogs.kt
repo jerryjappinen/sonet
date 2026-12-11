@@ -61,6 +61,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.SideEffect
 import androidx.core.view.WindowInsetsControllerCompat
@@ -225,6 +226,9 @@ fun LauncherPreferencesSheet(
     onStrongOverlayChange: (Boolean) -> Unit,
     hideStatusBar: Boolean,
     onHideStatusBarChange: (Boolean) -> Unit,
+    // Only offered with "Left with icons", the one style that shows icons.
+    coloredIcons: Boolean,
+    onColoredIconsChange: (Boolean) -> Unit,
     // Whether the home screen's text is dark (a light wallpaper): the status bar icons match it.
     darkStatusBarIcons: Boolean,
     // Open the system's own settings for these.
@@ -238,7 +242,7 @@ fun LauncherPreferencesSheet(
         scrimColor = Color.Transparent,
     ) {
         // The sheet has a window of its own, which shows the status bar unless told otherwise:
-        // follow "Hide status bar" here too, so the change shows while the sheet is open.
+        // follow the "Status bar" setting here too, so the change shows while the sheet is open.
         val view = LocalView.current
         // That window also colours the status bar icons by the system's dark mode; above this
         // sheet they sit on the wallpaper, so they follow the home screen's text instead. Set
@@ -271,16 +275,24 @@ fun LauncherPreferencesSheet(
                 }
             }
             Spacer(Modifier.height(16.dp))
+            // On (the default) shows the status bar; saved the other way round, as "hide".
+            SwitchRow(
+                label = stringResource(R.string.status_bar),
+                checked = !hideStatusBar,
+                onCheckedChange = { onHideStatusBarChange(!it) },
+            )
             SwitchRow(
                 label = stringResource(R.string.strong_overlay),
                 checked = strongOverlay,
                 onCheckedChange = onStrongOverlayChange,
             )
-            SwitchRow(
-                label = stringResource(R.string.hide_status_bar),
-                checked = hideStatusBar,
-                onCheckedChange = onHideStatusBarChange,
-            )
+            AnimatedVisibility(visible = appListStyle.showsIcons) {
+                SwitchRow(
+                    label = stringResource(R.string.colored_icons),
+                    checked = coloredIcons,
+                    onCheckedChange = onColoredIconsChange,
+                )
+            }
             // Shortcuts to the system settings that change how the home screen looks.
             Spacer(Modifier.height(16.dp))
             LinkRow(stringResource(R.string.change_wallpaper), onChangeWallpaper)
@@ -298,13 +310,13 @@ private val AppListStyle.icon: Int
 
 /**
  * One choice of several, as a button with an icon (and [label] for screen readers): filled in
- * the accent colour when [selected], plain otherwise.
+ * the accent colour when [selected] (like a switch that's on), plain otherwise.
  */
 @Composable
 private fun StyleButton(icon: Int, label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
-    val container by animateColorAsState(if (selected) colors.secondaryContainer else colors.surfaceContainerHighest, label = "styleButton")
-    val content by animateColorAsState(if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant, label = "styleButtonIcon")
+    val container by animateColorAsState(if (selected) colors.primary else colors.surfaceContainerHighest, label = "styleButton")
+    val content by animateColorAsState(if (selected) colors.onPrimary else colors.onSurfaceVariant, label = "styleButtonIcon")
     Box(
         modifier
             .height(56.dp)

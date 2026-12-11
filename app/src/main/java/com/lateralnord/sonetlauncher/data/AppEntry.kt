@@ -12,6 +12,8 @@ data class AppEntry(
     val label: String,
     /** One-color glyph without a background, tinted when drawn; see [IconRenderer]. */
     val icon: ImageBitmap,
+    /** The icon in its own colours, without its background; only loaded with "Coloured icons" on. */
+    val coloredIcon: ImageBitmap? = null,
     /** Whether the heuristic puts this app in the More group on first run. */
     val inMoreByDefault: Boolean,
     /** False for preinstalled system apps, which can't be uninstalled. */
@@ -26,6 +28,9 @@ data class ButtonApps(
     val walletPackage: String? = null,
     /** Google Wallet's own icon, as a glyph like the list's icons, when that's the wallet app. */
     val walletIcon: ImageBitmap? = null,
+    /** The camera and wallet apps' own coloured icons, only loaded with "Colored icons" on. */
+    val cameraColoredIcon: ImageBitmap? = null,
+    val walletColoredIcon: ImageBitmap? = null,
 ) {
     val packages: Set<String> get() = setOfNotNull(cameraPackage, walletPackage)
 }

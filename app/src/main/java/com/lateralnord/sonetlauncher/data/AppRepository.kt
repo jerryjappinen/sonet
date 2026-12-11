@@ -49,7 +49,7 @@ class AppRepository(
      */
     private val iconCache = ConcurrentHashMap<IconKey, ImageBitmap>()
 
-    private data class IconKey(val component: ComponentName, val px: Int, val uiMode: Int)
+    private data class IconKey(val component: ComponentName, val px: Int, val uiMode: Int, val colored: Boolean = false)
 
     private fun forgetIcons(packageName: String) {
         iconCache.keys.removeAll { it.component.packageName == packageName }
@@ -95,7 +95,7 @@ class AppRepository(
      * read is left out (or, if only its icon fails, gets a blank one) rather than failing the
      * whole list. (Drawing icons in parallel was measured to be slower: they share locks.)
      */
-    suspend fun loadApps(): InstalledApps = withContext(Dispatchers.IO) {
+    suspend fun loadApps(coloredIcons: Boolean = false): InstalledApps = withContext(Dispatchers.IO) {
         val user = Process.myUserHandle()
         val density = context.resources.displayMetrics
         val iconPx = (ICON_SIZE_DP * density.density).roundToInt()
@@ -106,7 +106,7 @@ class AppRepository(
         val apps = launcherApps.getActivityList(null, user)
             .filter { it.componentName.packageName != context.packageName }
             .mapNotNull { info ->
-                runCatching { entryFor(info, user, iconPx, density.densityDpi, uiMode, essentials) }
+                runCatching { entryFor(info, user, iconPx, density.densityDpi, uiMode, essentials, coloredIcons) }
                     .onFailure { Log.w(TAG, "Skipped ${info.componentName}", it) }
                     .getOrNull()
             }
@@ -114,11 +114,15 @@ class AppRepository(
 
         val installed = apps.mapTo(HashSet()) { it.packageName }
         val walletPackage = DefaultApps.WALLET_PACKAGES.firstOrNull { it in installed }
+        val cameraPackage = resolvePackage(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
+            ?.takeIf { it in installed }
+        fun coloredIconOf(packageName: String?) = apps.firstOrNull { it.packageName == packageName }?.coloredIcon
         InstalledApps(
             apps = apps,
             buttons = ButtonApps(
-                cameraPackage = resolvePackage(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
-                    ?.takeIf { it in installed },
+                cameraPackage = cameraPackage,
+                cameraColoredIcon = coloredIconOf(cameraPackage),
+                walletColoredIcon = coloredIconOf(walletPackage),
                 walletPackage = walletPackage,
                 // The button shows Google Wallet's own icon; other wallet apps get Sonet's.
                 walletIcon = apps.takeIf { walletPackage == DefaultApps.GOOGLE_WALLET }
@@ -134,6 +138,7 @@ class AppRepository(
         densityDpi: Int,
         uiMode: Int,
         essentials: Set<String>,
+        coloredIcons: Boolean,
     ): AppEntry {
         val flags = info.applicationInfo.flags
         val isSystem = flags and ApplicationInfo.FLAG_SYSTEM != 0
@@ -145,12 +150,21 @@ class AppRepository(
                 .getOrElse { createBitmap(iconPx, iconPx) }
                 .asImageBitmap()
         }
+        // Only drawn while "Coloured icons" is on; a failure leaves the glyph in its place.
+        val coloredIcon = if (!coloredIcons) null else iconCache.getOrPut(IconKey(info.componentName, iconPx, uiMode, colored = true)) {
+            runCatching { IconRenderer.renderColored(info.getIcon(densityDpi), iconPx) }
+                .onFailure { Log.w(TAG, "Could not draw the coloured icon of ${info.componentName}", it) }
+                .getOrNull()
+                ?.asImageBitmap()
+                ?: icon
+        }
         return AppEntry(
             key = info.componentName.flattenToShortString(),
             component = info.componentName,
             user = user,
             label = info.label.toString().trim(),
             icon = icon,
+            coloredIcon = coloredIcon,
             // A fixed list, plus a heuristic: preinstalled system apps that were never
             // updated through the store are usually rarely used utilities.
             inMoreByDefault = info.componentName.packageName in DefaultApps.MORE_PACKAGES ||
