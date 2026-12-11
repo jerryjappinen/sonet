@@ -7,6 +7,8 @@ import kotlinx.coroutines.launch
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -275,63 +277,66 @@ fun LauncherPreferencesSheet(
             if (hideStatusBar) controller.hide(WindowInsetsCompat.Type.statusBars())
             else controller.show(WindowInsetsCompat.Type.statusBars())
         }
-        // Widgets first, in rows that scroll sideways to the sheet's edges, set apart from the
-        // preferences below.
-        Spacer(Modifier.height(SheetTopGap))
-        WidgetShelf(
-            host = widgetHost,
-            onPick = { info -> closeThen { onPickWidget(info) } },
-            contentPadding = PaddingValues(horizontal = SheetMargin - WidgetShelfInset),
-        )
-        Spacer(Modifier.height(WidgetsGap))
-        Column(Modifier.padding(start = SheetMargin, end = SheetMargin, bottom = 24.dp)) {
-            // App list style: one round button per style, side by side and centred, each
-            // showing its layout. The pills below are as far from them as they are apart.
-            Row(
-                Modifier.fillMaxWidth().selectableGroup().padding(vertical = OptionGap),
-                horizontalArrangement = Arrangement.spacedBy(OptionGap, Alignment.CenterHorizontally),
-            ) {
-                AppListStyle.entries.forEach { style ->
-                    StyleButton(
-                        icon = style.icon,
-                        label = stringResource(style.label),
-                        selected = style == appListStyle,
-                        onClick = { onAppListStyleChange(style) },
-                    )
+        // Scrolls if it doesn't fit: in landscape, or with large text.
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            // Widgets first, in rows that scroll sideways to the sheet's edges, set apart from the
+            // preferences below.
+            Spacer(Modifier.height(SheetTopGap))
+            WidgetShelf(
+                host = widgetHost,
+                onPick = { info -> closeThen { onPickWidget(info) } },
+                contentPadding = PaddingValues(horizontal = SheetMargin - WidgetShelfInset),
+            )
+            Spacer(Modifier.height(WidgetsGap))
+            Column(Modifier.padding(start = SheetMargin, end = SheetMargin, bottom = 24.dp)) {
+                // App list style: one round button per style, side by side and centred, each
+                // showing its layout. The pills below are as far from them as they are apart.
+                Row(
+                    Modifier.fillMaxWidth().selectableGroup().padding(vertical = OptionGap),
+                    horizontalArrangement = Arrangement.spacedBy(OptionGap, Alignment.CenterHorizontally),
+                ) {
+                    AppListStyle.entries.forEach { style ->
+                        StyleButton(
+                            icon = style.icon,
+                            label = stringResource(style.label),
+                            selected = style == appListStyle,
+                            onClick = { onAppListStyleChange(style) },
+                        )
+                    }
                 }
-            }
-            // On/off settings and shortcuts side by side and centred, wrapping onto more lines
-            // if they don't fit.
-            FlowRow(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(PillGap, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(OptionGap),
-            ) {
-                // On (the default) shows the status bar; saved the other way round, as "hide".
-                PillToggle(
-                    label = stringResource(R.string.status_bar),
-                    checked = !hideStatusBar,
-                    onCheckedChange = { onHideStatusBarChange(!it) },
-                )
-                PillToggle(
-                    label = stringResource(R.string.strong_overlay),
-                    checked = strongOverlay,
-                    onCheckedChange = onStrongOverlayChange,
-                )
-                AnimatedVisibility(visible = appListStyle.showsIcons) {
+                // On/off settings and shortcuts side by side and centred, wrapping onto more lines
+                // if they don't fit.
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(PillGap, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(OptionGap),
+                ) {
+                    // On (the default) shows the status bar; saved the other way round, as "hide".
                     PillToggle(
-                        label = stringResource(R.string.colored_icons),
-                        checked = coloredIcons,
-                        onCheckedChange = onColoredIconsChange,
+                        label = stringResource(R.string.status_bar),
+                        checked = !hideStatusBar,
+                        onCheckedChange = { onHideStatusBarChange(!it) },
                     )
+                    PillToggle(
+                        label = stringResource(R.string.strong_overlay),
+                        checked = strongOverlay,
+                        onCheckedChange = onStrongOverlayChange,
+                    )
+                    AnimatedVisibility(visible = appListStyle.showsIcons) {
+                        PillToggle(
+                            label = stringResource(R.string.colored_icons),
+                            checked = coloredIcons,
+                            onCheckedChange = onColoredIconsChange,
+                        )
+                    }
+                    // Elsewhere: the hidden apps, and the system settings that change how the home
+                    // screen looks. Pills like the settings (never "on").
+                    onShowHiddenApps?.let { show ->
+                        PillButton(stringResource(R.string.hidden_apps)) { closeThen(show) }
+                    }
+                    PillButton(stringResource(R.string.change_wallpaper), onChangeWallpaper)
+                    PillButton(stringResource(R.string.change_font_size), onChangeFontSize)
                 }
-                // Elsewhere: the hidden apps, and the system settings that change how the home
-                // screen looks. Pills like the settings (never "on").
-                onShowHiddenApps?.let { show ->
-                    PillButton(stringResource(R.string.hidden_apps)) { closeThen(show) }
-                }
-                PillButton(stringResource(R.string.change_wallpaper), onChangeWallpaper)
-                PillButton(stringResource(R.string.change_font_size), onChangeFontSize)
             }
         }
     }

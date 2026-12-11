@@ -1,5 +1,13 @@
 package com.lateralnord.sonetlauncher.ui
 
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.res.stringResource
+import com.lateralnord.sonetlauncher.R
 import androidx.core.graphics.drawable.toDrawable
 import android.graphics.drawable.AdaptiveIconDrawable
 import androidx.compose.ui.geometry.Size
@@ -155,6 +163,10 @@ private const val HighlightAlpha = 0.14f
 /**
  * One line in a list: [leading] icon, [title]. [gestures] goes *after* the
  * click handler so a long press can stop the tap from firing. [menu] is the long-press menu.
+ *
+ * For screen readers and other assistive tech, which can't use the custom gestures: [longClick]
+ * is the long press (opening the menu), [accessibilityActions] stand in for dragging, and
+ * [onClickLabel] and [stateDescription] describe the row. None of them shows on screen.
  */
 @Composable
 fun ListRow(
@@ -171,7 +183,12 @@ fun ListRow(
     dimmed: Boolean = false,
     pressed: Boolean = false,
     horizontalPadding: Dp = RowHorizontalPadding,
+    onClickLabel: String? = null,
+    longClick: (() -> Unit)? = null,
+    accessibilityActions: List<CustomAccessibilityAction> = emptyList(),
+    stateDescription: String? = null,
 ) {
+    val longClickLabel = stringResource(R.string.a11y_show_options)
     // Held (long-pressed, not yet dragged): shrinks and fades a little rather than lighting up.
     val pressScale by animateFloatAsState(if (pressed) PressedScale else 1f, tween(120), label = "pressScale")
     val pressAlpha by animateFloatAsState(if (pressed) PressedAlpha else 1f, tween(120), label = "pressAlpha")
@@ -189,7 +206,18 @@ fun ListRow(
                 .background(highlight)
                 // No ripple: it would stay lit for as long as a row is held. Holding shows the
                 // shrink-and-fade instead, and a tap launches straight away.
-                .clickable(interactionSource = null, indication = null, onClick = onClick)
+                .clickable(
+                    interactionSource = null,
+                    indication = null,
+                    onClickLabel = onClickLabel,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .semantics {
+                    longClick?.let { onLongClick(label = longClickLabel) { it(); true } }
+                    if (accessibilityActions.isNotEmpty()) customActions = accessibilityActions
+                    stateDescription?.let { this.stateDescription = it }
+                }
                 .then(gestures)
                 .padding(horizontal = sideMargin(horizontalPadding, listStyle) - 8.dp, vertical = 10.dp)
                 .graphicsLayer {

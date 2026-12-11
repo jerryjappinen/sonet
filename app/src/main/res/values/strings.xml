@@ -25,4 +25,30 @@
     <string name="hidden_apps">Hidden apps</string>
     <string name="no_widgets">No widgets available</string>
     <string name="remove_widget">Remove widget</string>
+    <!-- For screen readers and other assistive tech only: never shown on screen. -->
+    <string name="a11y_open">Open</string>
+    <string name="a11y_open_folder">Open folder</string>
+    <string name="a11y_show_options">Show options</string>
+    <plurals name="a11y_folder_state">
+        <item quantity="one">Folder, %d app</item>
+        <item quantity="other">Folder, %d apps</item>
+    </plurals>
+    <string name="a11y_section">Section %d</string>
+    <string name="a11y_widgets_and_settings">Widgets and settings</string>
+    <string name="a11y_move_to_previous_section">Move to previous section</string>
+    <string name="a11y_move_to_next_section">Move to next section</string>
+    <string name="a11y_move_to_new_first_section">Move to a new section at the top</string>
+    <string name="a11y_move_to_new_last_section">Move to a new section at the end</string>
+    <string name="a11y_add_to_folder">Add to folder %1$s</string>
+    <string name="a11y_remove_from_folder">Remove from folder</string>
+    <string name="a11y_add_to_buttons">Add to round buttons</string>
+    <string name="a11y_replace_button">Put on round button instead of %1$s</string>
+    <string name="a11y_remove_from_buttons">Remove from round buttons</string>
+    <string name="a11y_move_button_up">Move up</string>
+    <string name="a11y_move_button_down">Move down</string>
+    <string name="a11y_moved">%1$s moved</string>
+    <string name="a11y_added_to_folder">%1$s added to %2$s</string>
+    <string name="a11y_removed_from_folder">%1$s removed from folder</string>
+    <string name="a11y_added_to_buttons">%1$s added to round buttons</string>
+    <string name="a11y_removed_from_buttons">%1$s removed from round buttons</string>
 </resources>
