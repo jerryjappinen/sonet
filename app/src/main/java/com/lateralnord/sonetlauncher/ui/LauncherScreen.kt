@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -123,6 +124,8 @@ private val ListTopGap = 32.dp
 // On wide screens (tablets, landscape, foldables) the list stays this wide, centered.
 private val MaxListWidth = 600.dp
 private val DropLineHeight = 2.dp
+// How soft the shadow behind the list's titles is, with "Wallpaper overlay" on.
+private val TextShadowBlur = 6.dp
 // The round buttons sit this much nearer the bottom right corner than the list's side margin.
 private val FabNudge = 8.dp
 
@@ -175,7 +178,10 @@ fun LauncherScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val contrast = rememberWallpaperContrast()
-    val wallpaperStyle = contrast.rowStyle()
+    // With "Wallpaper overlay" on, a soft shadow (no offset, just blur) behind the list's titles.
+    val wallpaperStyle = contrast.rowStyle(
+        textShadow = if (strongOverlay) Shadow(contrast.textShadow, blurRadius = with(density) { TextShadowBlur.toPx() }) else null,
+    )
     val drag = remember { DragState(moveThresholdPx = with(density) { 16.dp.toPx() }) }
 
     // Id of the group open as a popup, or HIDDEN_APPS for the hidden apps list.
@@ -395,7 +401,7 @@ fun LauncherScreen(
     val navBarPadding = WindowInsets.navigationBars.asPaddingValues()
 
     // No tint over the wallpaper, unless the user asks for one ("Wallpaper overlay") to keep the
-    // list readable on busy images. Fades in and out when the setting changes.
+    // list readable on busy images: see WallpaperScrim. Fades in and out when the setting changes.
     val scrim by animateColorAsState(if (strongOverlay) contrast.scrim else contrast.scrim.copy(alpha = 0f), label = "scrim")
     CompositionLocalProvider(
         LocalMenuFingerDown provides fingerDown,
@@ -416,8 +422,8 @@ fun LauncherScreen(
                         if (!frame.inflate(with(density) { 32.dp.toPx() }).contains(down.position)) resizingWidget = null
                     }
                 }
-                .background(scrim)
         ) {
+            WallpaperScrim(scrim, centered = appListStyle == AppListStyle.Centered, Modifier.matchParentSize())
             // Where a widget added from a long press on empty space at [y] goes: at the bottom if
             // that's below the last app or folder, otherwise at the top. If the end of the apps is
             // scrolled out of view, whether the list's end is on screen tells which side it's on.
@@ -745,10 +751,10 @@ fun LauncherScreen(
                     // Google Wallet's own icon if it's the wallet app, otherwise Sonet's wallet icon.
                     val icon = sections.buttons.walletIcon?.let { remember(it) { BitmapPainter(it) } }
                         ?: painterResource(R.drawable.ic_wallet)
-                    RoundButton(icon, stringResource(R.string.open_wallet), wallpaperStyle) { openWallet(context, wallet) }
+                    RoundButton(icon, stringResource(R.string.open_wallet), wallpaperStyle, glow = scrim) { openWallet(context, wallet) }
                 }
                 if (sections.buttons.cameraPackage != null) {
-                    RoundButton(painterResource(R.drawable.ic_camera), stringResource(R.string.open_camera), wallpaperStyle) { openCamera(context) }
+                    RoundButton(painterResource(R.drawable.ic_camera), stringResource(R.string.open_camera), wallpaperStyle, glow = scrim) { openCamera(context) }
                 }
             }
 
@@ -991,13 +997,16 @@ private fun AppInfoAndUninstall(app: AppEntry, closeMenu: () -> Unit) {
 
 /**
  * A floating button over the wallpaper: a thin circle outline around the icon, both in the
- * list's text colour, with no fill or shadow.
+ * list's text colour, with no fill or shadow. With "Wallpaper overlay" on, a soft [glow] of the
+ * overlay's tint sits behind it (clear when the setting is off).
  */
 @Composable
-private fun RoundButton(icon: Painter, description: String, style: RowStyle, onClick: () -> Unit) {
+private fun RoundButton(icon: Painter, description: String, style: RowStyle, glow: Color, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.size(RoundButtonSize),
+        modifier = Modifier
+            .wallpaperGlow(glow, RoundButtonSize * 0.85f)
+            .size(RoundButtonSize),
         shape = CircleShape,
         color = Color.Transparent,
         contentColor = style.text,

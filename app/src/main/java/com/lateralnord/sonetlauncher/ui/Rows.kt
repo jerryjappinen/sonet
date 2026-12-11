@@ -35,6 +35,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.text.TextStyle
@@ -99,9 +100,18 @@ private const val NoIconTitleScale = 1.15f
  * [WallpaperContrast], in popups from the theme.
  */
 @Immutable
-data class RowStyle(val text: Color, val secondaryText: Color, val container: Color, val titleSize: TextUnit)
+data class RowStyle(
+    val text: Color,
+    val secondaryText: Color,
+    val container: Color,
+    val titleSize: TextUnit,
+    /** Behind titles on the wallpaper, with "Wallpaper overlay" on; otherwise none. */
+    val textShadow: Shadow? = null,
+)
 
-fun WallpaperContrast.rowStyle() = RowStyle(text, secondaryText, container, MainListTitleSize)
+/** The main list's style. [textShadow] adds a soft shadow behind the titles. */
+fun WallpaperContrast.rowStyle(textShadow: Shadow? = null) =
+    RowStyle(text, secondaryText, container, MainListTitleSize, textShadow)
 
 /**
  * Rows in popups (folders): names and icons in the same accent tones as the main list, picked
@@ -178,7 +188,7 @@ fun ListRow(
             }
             Text(
                 text = title,
-                style = rowTitleStyle(style.titleSize),
+                style = rowTitleStyle(style.titleSize).copy(shadow = style.textShadow),
                 textAlign = if (centered) TextAlign.Center else TextAlign.Start,
                 color = style.text,
                 maxLines = 1,
@@ -337,7 +347,7 @@ fun DragGhost(app: AppEntry, pointer: () -> Offset, style: RowStyle, iconSize: D
         } else {
             Text(
                 text = app.label,
-                style = rowTitleStyle(style.titleSize),
+                style = rowTitleStyle(style.titleSize).copy(shadow = style.textShadow),
                 color = style.text,
                 maxLines = 1,
             )
