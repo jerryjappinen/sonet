@@ -127,8 +127,10 @@ import kotlin.math.roundToInt
 private val FabAreaHeight = 120.dp
 private val DragIconSize = 48.dp
 private val AutoScrollEdge = 96.dp
-// The round buttons' free slots show while a dragged app is this near them.
-private val SlotRevealDistance = 96.dp
+// The round buttons' free slots show while a dragged app is this near them. (Never while a
+// folder is open: an app dragged in a folder only becomes a drag once it leaves the folder,
+// which then fades away.)
+private val SlotRevealDistance = 200.dp
 // How far past a folder popup's edge an app must be dragged to leave the folder.
 private val DragOutMargin = 24.dp
 private val FoldersGap = 24.dp

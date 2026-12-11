@@ -3,8 +3,6 @@ package com.lateralnord.sonetlauncher.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -17,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
@@ -275,19 +274,12 @@ fun LauncherPreferencesSheet(
                     )
                 }
             }
-            // On/off settings side by side, scrolling sideways if they don't fit. The row reaches
-            // the sheet's edges, so pills scroll out of sight there rather than at the margin.
-            Row(
-                Modifier
-                    .layout { measurable, constraints ->
-                        val margin = SheetMargin.roundToPx()
-                        val wide = constraints.maxWidth + 2 * margin
-                        val placeable = measurable.measure(constraints.copy(minWidth = wide, maxWidth = wide))
-                        layout(constraints.maxWidth, placeable.height) { placeable.place(-margin, 0) }
-                    }
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = SheetMargin),
-                horizontalArrangement = Arrangement.spacedBy(OptionGap),
+            // On/off settings and shortcuts side by side and centred, wrapping onto more lines
+            // if they don't fit.
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(PillGap, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(OptionGap),
             ) {
                 // On (the default) shows the status bar; saved the other way round, as "hide".
                 PillToggle(
@@ -307,11 +299,11 @@ fun LauncherPreferencesSheet(
                         onCheckedChange = onColoredIconsChange,
                     )
                 }
+                // Shortcuts to the system settings that change how the home screen looks:
+                // pills like the settings (never "on").
+                PillButton(stringResource(R.string.change_wallpaper), onChangeWallpaper)
+                PillButton(stringResource(R.string.change_font_size), onChangeFontSize)
             }
-            // Shortcuts to the system settings that change how the home screen looks.
-            Spacer(Modifier.height(16.dp))
-            LinkRow(stringResource(R.string.change_wallpaper), onChangeWallpaper)
-            LinkRow(stringResource(R.string.change_font_size), onChangeFontSize)
         }
     }
 }
@@ -319,6 +311,8 @@ fun LauncherPreferencesSheet(
 private val SheetMargin = 24.dp
 /** Space between the sheet's option buttons and pills, side by side and from row to row. */
 private val OptionGap = 8.dp
+/** Space between pills side by side: a little tighter, as they're smaller. */
+private val PillGap = 6.dp
 
 private val AppListStyle.icon: Int
     get() = when (this) {
@@ -356,35 +350,37 @@ private val AppListStyle.label: Int
         AppListStyle.Centered -> R.string.app_list_style_centered
     }
 
-/** A label that opens something elsewhere (a system settings screen); the whole row is the touch target. */
-@Composable
-private fun LinkRow(label: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clickable(role = Role.Button, onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge)
-    }
-}
-
 /**
  * An on/off setting as a pill with its [label]: in the accent colour when on and
  * plain when off, like the [StyleButton]s. Tapping anywhere on it flips it.
  */
 @Composable
-private fun PillToggle(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+private fun PillToggle(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) = Pill(
+    label = label,
+    on = checked,
+    interaction = Modifier.toggleable(value = checked, onValueChange = onCheckedChange, role = Role.Switch),
+)
+
+/** Opens something elsewhere (a system settings screen): a pill that's always "off". */
+@Composable
+private fun PillButton(label: String, onClick: () -> Unit) = Pill(
+    label = label,
+    on = false,
+    interaction = Modifier.clickable(role = Role.Button, onClick = onClick),
+)
+
+/** A pill with its [label]: in the accent colour when [on], plain otherwise. */
+@Composable
+private fun Pill(label: String, on: Boolean, interaction: Modifier) {
     val colors = MaterialTheme.colorScheme
-    val container by animateColorAsState(if (checked) colors.primary else colors.surfaceContainerHighest, label = "pill")
-    val content by animateColorAsState(if (checked) colors.onPrimary else colors.onSurfaceVariant, label = "pillLabel")
+    val container by animateColorAsState(if (on) colors.primary else colors.surfaceContainerHighest, label = "pill")
+    val content by animateColorAsState(if (on) colors.onPrimary else colors.onSurfaceVariant, label = "pillLabel")
     Box(
         modifier = Modifier
-            .heightIn(min = 40.dp)
+            .heightIn(min = 36.dp)
             .clip(CircleShape)
             .background(container)
-            .toggleable(value = checked, onValueChange = onCheckedChange, role = Role.Switch)
+            .then(interaction)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
