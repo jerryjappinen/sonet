@@ -1,6 +1,7 @@
 package com.lateralnord.sonetlauncher.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,10 +25,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.Color
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -989,24 +990,24 @@ private fun AppInfoAndUninstall(app: AppEntry, closeMenu: () -> Unit) {
 }
 
 /**
- * A floating button over the wallpaper, shaped like system apps' floating buttons: the icon in
- * the list's text colour, on the matching container colour.
+ * A floating button over the wallpaper: a thin circle outline around the icon, both in the
+ * list's text colour, with no fill or shadow.
  */
 @Composable
 private fun RoundButton(icon: Painter, description: String, style: RowStyle, onClick: () -> Unit) {
-    FloatingActionButton(
+    Surface(
         onClick = onClick,
-        containerColor = style.container,
+        modifier = Modifier.size(RoundButtonSize),
+        shape = CircleShape,
+        color = Color.Transparent,
         contentColor = style.text,
-        // Small, soft shadow so the buttons lift slightly off the wallpaper.
-        elevation = FloatingActionButtonDefaults.elevation(
-            defaultElevation = 3.dp,
-            pressedElevation = 1.dp,
-            focusedElevation = 3.dp,
-            hoveredElevation = 4.dp,
-        ),
+        border = BorderStroke(1.25.dp, style.text),
     ) {
-        // A little larger than the standard 24dp; the button stays the same size.
-        Icon(icon, contentDescription = description, modifier = Modifier.size(28.dp))
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = description, modifier = Modifier.size(30.dp))
+        }
     }
 }
+
+// A little larger than a standard 56dp floating button.
+private val RoundButtonSize = 60.dp
