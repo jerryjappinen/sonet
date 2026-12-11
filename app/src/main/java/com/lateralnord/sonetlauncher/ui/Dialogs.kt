@@ -372,7 +372,7 @@ private fun StyleButton(icon: Int, label: String, selected: Boolean, onClick: ()
     val content by animateColorAsState(if (selected) colors.onPrimary else colors.onSurfaceVariant, label = "styleButtonIcon")
     Box(
         modifier
-            .size(56.dp)
+            .size(52.dp)
             .clip(CircleShape)
             .background(container)
             .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
