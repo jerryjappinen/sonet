@@ -48,19 +48,3 @@ fun List<MainSection>.withNewFirstSection(app: AppEntry, newId: String): List<Ma
     val below = if (first.dividerId == null) listOf(first.copy(dividerId = newId)) + rest.drop(1) else rest
     return listOf(MainSection(null, listOf(app))) + below
 }
-
-/**
- * The main-list sections with the divider [dividerId] moved so that, of the apps in the two
- * sections around it, exactly those in [above] sit above it. Unchanged if either side would
- * end up empty.
- */
-fun List<MainSection>.withDividerAt(dividerId: String, above: Set<String>): List<MainSection> {
-    val k = indexOfFirst { it.dividerId == dividerId }
-    if (k <= 0) return this
-    val (top, bottom) = (this[k - 1].apps + this[k].apps).partition { it.key in above }
-    if (top.isEmpty() || bottom.isEmpty()) return this
-    return toMutableList().apply {
-        this[k - 1] = this[k - 1].copy(apps = top.sortedWith(labelOrder))
-        this[k] = this[k].copy(apps = bottom.sortedWith(labelOrder))
-    }
-}

@@ -1,6 +1,7 @@
 package com.lateralnord.sonetlauncher.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,10 +25,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -47,6 +47,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -87,7 +89,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import com.lateralnord.sonetlauncher.data.withNewSection
 import java.util.UUID
 import com.lateralnord.sonetlauncher.data.withAppIn
-import com.lateralnord.sonetlauncher.data.withDividerAt
 import com.lateralnord.sonetlauncher.system.expandNotificationShade
 import com.lateralnord.sonetlauncher.system.launchApp
 import com.lateralnord.sonetlauncher.system.openAppInfo
@@ -122,6 +123,8 @@ private val ListTopGap = 32.dp
 // On wide screens (tablets, landscape, foldables) the list stays this wide, centered.
 private val MaxListWidth = 600.dp
 private val DropLineHeight = 2.dp
+// How soft the shadow behind the list's titles is, with "Wallpaper overlay" on.
+private val TextShadowBlur = 6.dp
 // The round buttons sit this much nearer the bottom right corner than the list's side margin.
 private val FabNudge = 8.dp
 
@@ -136,7 +139,7 @@ interface LauncherActions {
     fun renameGroup(groupId: String, name: String)
     fun ungroup(groupId: String)
     fun setHidden(app: AppEntry, hidden: Boolean)
-    /** Saves the main list's sections as given, e.g. after dragging an app or a divider. */
+    /** Saves the main list's sections as given, e.g. after dragging an app. */
     fun saveSections(main: List<MainSection>)
     fun setAppListStyle(style: AppListStyle)
     fun setStrongOverlay(strong: Boolean)
@@ -174,7 +177,10 @@ fun LauncherScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val contrast = rememberWallpaperContrast()
-    val wallpaperStyle = contrast.rowStyle()
+    // With "Wallpaper overlay" on, a soft shadow (no offset, just blur) behind the list's titles.
+    val wallpaperStyle = contrast.rowStyle(
+        textShadow = if (strongOverlay) Shadow(contrast.textShadow, blurRadius = with(density) { TextShadowBlur.toPx() }) else null,
+    )
     val drag = remember { DragState(moveThresholdPx = with(density) { 16.dp.toPx() }) }
 
     // Id of the group open as a popup, or HIDDEN_APPS for the hidden apps list.
@@ -207,25 +213,19 @@ fun LauncherScreen(
     val occupied = remember { OccupiedAreas() }
     // The finger that opened a long-press menu is still down (see LocalMenuFingerDown).
     var fingerDown by remember { mutableStateOf(false) }
-    // While a divider is dragged: the apps (of the two sections around it) currently above it.
-    var dividerAbove by remember { mutableStateOf<Set<String>?>(null) }
     // Just dropped: shown until the saved sections come back, so the list doesn't flicker.
     var settling by remember { mutableStateOf<List<MainSection>?>(null) }
     LaunchedEffect(sections.main) { settling = null }
 
     // The main list as shown: while dragging, previews where things would land.
     val draggedApp = drag.dragging
-    val draggedDivider = drag.draggingDivider
     val mainSections = settling ?: run {
         val target = drag.targetSection
-        val above = dividerAbove
         when {
             draggedApp != null && drag.moved && target != null -> sections.main.withAppIn(draggedApp, target.dividerId)
-            draggedDivider != null && above != null -> sections.main.withDividerAt(draggedDivider, above)
             else -> sections.main
         }
     }
-    val currentMain by rememberUpdatedState(mainSections)
     // Where widgets can sit in the list as shown, and the widgets whose app is still there.
     val widgetSlots = widgetSlots(mainSections)
     val shownWidgets = widgets.mapNotNull { w -> widgetHost.info(w.id)?.let { w to it } }
@@ -314,33 +314,6 @@ fun LauncherScreen(
         }
     }
 
-    /**
-     * While a divider is dragged, works out which apps are above it: of the two sections
-     * around it, as currently shown, those whose rows are above the finger. Rows scrolled
-     * out of view count as above if they come before the visible ones and below otherwise.
-     */
-    fun updateDividerPreview() {
-        val id = drag.draggingDivider ?: return
-        if (!drag.moved) return
-        val main = currentMain
-        val k = main.indexOfFirst { it.dividerId == id }
-        if (k <= 0) return
-        val combined = main[k - 1].apps + main[k].apps
-        if (combined.size < 2) return
-        val y = drag.pointer.y
-        var seenVisible = false
-        var split = combined.size
-        for ((i, app) in combined.withIndex()) {
-            val rect = drag.boundsOf(DropTarget.App(app.key))
-            if (rect == null) {
-                if (seenVisible) { split = i; break } else continue
-            }
-            seenVisible = true
-            if (rect.center.y >= y) { split = i; break }
-        }
-        dividerAbove = combined.take(split.coerceIn(1, combined.size - 1)).mapTo(HashSet()) { it.key }
-    }
-
     // Home while already home, or Back: close everything and return to the top.
     LaunchedEffect(homePressed) { homePressed.collect { resetToTop() } }
     BackHandler { resetToTop() }
@@ -350,7 +323,7 @@ fun LauncherScreen(
         if (drag.hovered != null) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
     }
     // ...and each time the list rearranges under a drag.
-    LaunchedEffect(drag.targetSection, dividerAbove) {
+    LaunchedEffect(drag.targetSection) {
         if (drag.moved) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
     }
 
@@ -381,7 +354,6 @@ fun LauncherScreen(
                     currentUpdateWidgetDrop()
                 } else {
                     drag.updateHover()
-                    updateDividerPreview()
                 }
             }
             withFrameNanos { }
@@ -394,7 +366,7 @@ fun LauncherScreen(
     val navBarPadding = WindowInsets.navigationBars.asPaddingValues()
 
     // No tint over the wallpaper, unless the user asks for one ("Wallpaper overlay") to keep the
-    // list readable on busy images. Fades in and out when the setting changes.
+    // list readable on busy images: see WallpaperScrim. Fades in and out when the setting changes.
     val scrim by animateColorAsState(if (strongOverlay) contrast.scrim else contrast.scrim.copy(alpha = 0f), label = "scrim")
     CompositionLocalProvider(
         LocalMenuFingerDown provides fingerDown,
@@ -415,8 +387,8 @@ fun LauncherScreen(
                         if (!frame.inflate(with(density) { 32.dp.toPx() }).contains(down.position)) resizingWidget = null
                     }
                 }
-                .background(scrim)
         ) {
+            WallpaperScrim(scrim, centered = appListStyle == AppListStyle.Centered, Modifier.matchParentSize())
             // Where a widget added from a long press on empty space at [y] goes: at the bottom if
             // that's below the last app or folder, otherwise at the top. If the end of the apps is
             // scrolled out of view, whether the list's end is on screen tells which side it's on.
@@ -553,45 +525,21 @@ fun LauncherScreen(
                         val dividerId: String = section.dividerId
                         widgetItems(WidgetSlot.beforeDivider(dividerId))
                         item(key = "divider:$dividerId") {
-                            val isDragged = drag.draggingDivider == dividerId
-                            val pinnable = LocalPinnableContainer.current
-                            DisposableEffect(isDragged) {
-                                val handle = if (isDragged) pinnable?.pin() else null
-                                onDispose { handle?.release() }
-                            }
                             val menuKey = "divider:$dividerId"
+                            // Not draggable (sections are in alphabetical order, so moving the
+                            // gap would only confuse): a long press shows the home screen menu.
                             DividerRow(
-                                gestures = Modifier.longPressDrag(
+                                gestures = Modifier.longPress(
                                     key = dividerId,
                                     onLongPress = {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        drag.startDivider(dividerId, it)
                                         fingerDown = true
                                         openMenu = menuKey
                                     },
-                                    onDrag = {
-                                        drag.move(it)
-                                        // Moving turns the hold into a drag: the menu goes away.
-                                        if (drag.moved && openMenu == menuKey) openMenu = null
-                                        updateDividerPreview()
-                                    },
-                                    onRelease = {
-                                        fingerDown = false
-                                        val above = dividerAbove
-                                        dividerAbove = null
-                                        if (drag.finishDivider() != null && above != null) {
-                                            commitSections(sections.main.withDividerAt(dividerId, above))
-                                        }
-                                    },
-                                    onCancel = {
-                                        fingerDown = false
-                                        drag.cancel()
-                                        dividerAbove = null
-                                        if (openMenu == menuKey) openMenu = null
-                                    },
+                                    onEnd = { fingerDown = false },
                                 ),
-                                // Dragged, or an app hovering over it to start a new section here.
-                                active = (isDragged && drag.moved) || drag.hovered == DropTarget.NewSection(dividerId),
+                                // An app hovering over it to start a new section here.
+                                active = drag.hovered == DropTarget.NewSection(dividerId),
                                 modifier = Modifier
                                     .animateItem()
                                     .dropTarget(drag, DropTarget.NewSection(dividerId))
@@ -744,10 +692,10 @@ fun LauncherScreen(
                     // Google Wallet's own icon if it's the wallet app, otherwise Sonet's wallet icon.
                     val icon = sections.buttons.walletIcon?.let { remember(it) { BitmapPainter(it) } }
                         ?: painterResource(R.drawable.ic_wallet)
-                    RoundButton(icon, stringResource(R.string.open_wallet), wallpaperStyle) { openWallet(context, wallet) }
+                    RoundButton(icon, stringResource(R.string.open_wallet), wallpaperStyle, glow = scrim) { openWallet(context, wallet) }
                 }
                 if (sections.buttons.cameraPackage != null) {
-                    RoundButton(painterResource(R.drawable.ic_camera), stringResource(R.string.open_camera), wallpaperStyle) { openCamera(context) }
+                    RoundButton(painterResource(R.drawable.ic_camera), stringResource(R.string.open_camera), wallpaperStyle, glow = scrim) { openCamera(context) }
                 }
             }
 
@@ -989,24 +937,27 @@ private fun AppInfoAndUninstall(app: AppEntry, closeMenu: () -> Unit) {
 }
 
 /**
- * A floating button over the wallpaper, shaped like system apps' floating buttons: the icon in
- * the list's text colour, on the matching container colour.
+ * A floating button over the wallpaper: a thin circle outline around the icon, both in the
+ * list's text colour, with no fill or shadow. With "Wallpaper overlay" on, a soft [glow] of the
+ * overlay's tint sits behind it (clear when the setting is off).
  */
 @Composable
-private fun RoundButton(icon: Painter, description: String, style: RowStyle, onClick: () -> Unit) {
-    FloatingActionButton(
+private fun RoundButton(icon: Painter, description: String, style: RowStyle, glow: Color, onClick: () -> Unit) {
+    Surface(
         onClick = onClick,
-        containerColor = style.container,
+        modifier = Modifier
+            .wallpaperGlow(glow, RoundButtonSize * 0.85f)
+            .size(RoundButtonSize),
+        shape = CircleShape,
+        color = Color.Transparent,
         contentColor = style.text,
-        // Small, soft shadow so the buttons lift slightly off the wallpaper.
-        elevation = FloatingActionButtonDefaults.elevation(
-            defaultElevation = 3.dp,
-            pressedElevation = 1.dp,
-            focusedElevation = 3.dp,
-            hoveredElevation = 4.dp,
-        ),
+        border = BorderStroke(1.25.dp, style.text),
     ) {
-        // A little larger than the standard 24dp; the button stays the same size.
-        Icon(icon, contentDescription = description, modifier = Modifier.size(28.dp))
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = description, modifier = Modifier.size(30.dp))
+        }
     }
 }
+
+// A little larger than a standard 56dp floating button.
+private val RoundButtonSize = 60.dp

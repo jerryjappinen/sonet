@@ -5,7 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -26,6 +30,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
@@ -35,13 +43,17 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.Dp
@@ -99,9 +111,18 @@ private const val NoIconTitleScale = 1.15f
  * [WallpaperContrast], in popups from the theme.
  */
 @Immutable
-data class RowStyle(val text: Color, val secondaryText: Color, val container: Color, val titleSize: TextUnit)
+data class RowStyle(
+    val text: Color,
+    val secondaryText: Color,
+    val container: Color,
+    val titleSize: TextUnit,
+    /** Behind titles on the wallpaper, with "Wallpaper overlay" on; otherwise none. */
+    val textShadow: Shadow? = null,
+)
 
-fun WallpaperContrast.rowStyle() = RowStyle(text, secondaryText, container, MainListTitleSize)
+/** The main list's style. [textShadow] adds a soft shadow behind the titles. */
+fun WallpaperContrast.rowStyle(textShadow: Shadow? = null) =
+    RowStyle(text, secondaryText, container, MainListTitleSize, textShadow)
 
 /**
  * Rows in popups (folders): names and icons in the same accent tones as the main list, picked
@@ -153,7 +174,8 @@ fun ListRow(
     val highlight = if (highlighted) style.text.copy(alpha = HighlightAlpha) else Color.Transparent
     val listStyle = LocalAppListStyle.current
     val centered = listStyle == AppListStyle.Centered
-    Box(modifier.padding(horizontal = 8.dp)) {
+    val press = rememberPressPosition()
+    Box(modifier.padding(horizontal = 8.dp).recordPress(press)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -178,7 +200,7 @@ fun ListRow(
             }
             Text(
                 text = title,
-                style = rowTitleStyle(style.titleSize),
+                style = rowTitleStyle(style.titleSize).copy(shadow = style.textShadow),
                 textAlign = if (centered) TextAlign.Center else TextAlign.Start,
                 color = style.text,
                 maxLines = 1,
@@ -186,7 +208,7 @@ fun ListRow(
                 modifier = Modifier.weight(1f, fill = false),
             )
         }
-        LongPressMenu(expanded = menuOpen, onDismiss = onDismissMenu, content = menu)
+        MenuAtPress(press, expanded = menuOpen, onDismiss = onDismissMenu, content = menu)
     }
 }
 
@@ -214,6 +236,48 @@ fun LongPressMenu(
         properties = PopupProperties(focusable = !LocalMenuFingerDown.current),
         content = content,
     )
+}
+
+/** Where the last finger went down on a row, across it, so the row's menu can open there. */
+@Stable
+class PressPosition {
+    var x by mutableFloatStateOf(Float.NaN)
+}
+
+@Composable
+fun rememberPressPosition() = remember { PressPosition() }
+
+/**
+ * Notes where each touch on this element starts, into [press]. Only watches: the touch still
+ * goes on to the row's own gestures and the list's scrolling.
+ */
+fun Modifier.recordPress(press: PressPosition): Modifier = pointerInput(press) {
+    awaitEachGesture {
+        press.x = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position.x
+    }
+}
+
+/**
+ * A [LongPressMenu] for the row it's in (a [BoxScope]), opening where the finger pressed rather
+ * than at the row's start: to the right of the finger, or to its left if there's no room.
+ * Vertically it's placed against the row as a whole, below it or above it.
+ */
+@Composable
+fun BoxScope.MenuAtPress(
+    press: PressPosition,
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Box(Modifier.matchParentSize()) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .offset { IntOffset(if (press.x.isNaN()) 0 else press.x.roundToInt(), 0) },
+        ) {
+            LongPressMenu(expanded = expanded, onDismiss = onDismiss, content = content)
+        }
+    }
 }
 
 /** Slightly taller than the gap before the folders, so sections read as clearly separate. */
@@ -276,7 +340,7 @@ private fun SectionLine() {
 
 /**
  * The empty space between sections of the main list, with its long-press [menu]. It's blank
- * unless [active] (being dragged, or an app held over it to start a section here); then an
+ * unless [active] (an app held over it to start a section here); then an
  * accent line shows where it will go.
  */
 @Composable
@@ -288,15 +352,17 @@ fun DividerRow(
     menu: @Composable ColumnScope.() -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val press = rememberPressPosition()
     Box(
         modifier
             .fillMaxWidth()
             .height(DividerHeight)
-            .then(gestures),
+            .then(gestures)
+            .recordPress(press),
         contentAlignment = Alignment.Center,
     ) {
         if (active) SectionLine()
-        LongPressMenu(expanded = menuOpen, onDismiss = onDismissMenu, content = menu)
+        MenuAtPress(press, expanded = menuOpen, onDismiss = onDismissMenu, content = menu)
     }
 }
 
@@ -337,7 +403,7 @@ fun DragGhost(app: AppEntry, pointer: () -> Offset, style: RowStyle, iconSize: D
         } else {
             Text(
                 text = app.label,
-                style = rowTitleStyle(style.titleSize),
+                style = rowTitleStyle(style.titleSize).copy(shadow = style.textShadow),
                 color = style.text,
                 maxLines = 1,
             )
