@@ -1,5 +1,13 @@
 package com.lateralnord.sonetlauncher.ui
 
+import androidx.core.graphics.drawable.toDrawable
+import android.graphics.drawable.AdaptiveIconDrawable
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -366,7 +374,7 @@ fun DividerRow(
 
 @Composable
 fun AppIcon(app: AppEntry, size: Dp = IconSize) {
-    // With "Colored icons", the app's own colours, as they are.
+    // With "Colored icons", the whole icon as the system draws it, in the system's icon shape.
     val colored = app.coloredIcon?.takeIf { LocalColoredIcons.current }
     if (colored != null) {
         Image(bitmap = colored, contentDescription = null, modifier = Modifier.size(size))
@@ -420,6 +428,23 @@ fun DragGhost(app: AppEntry, pointer: () -> Offset, style: RowStyle, iconSize: D
  * it to its text colour, so it follows the wallpaper rather than the system dark mode.
  */
 val LocalSectionLineColor = compositionLocalOf { Color.Unspecified }
+
+/**
+ * The system's icon shape (the mask adaptive icons are cut to, which follows the device's icon
+ * shape setting where it has one), for things that should match the coloured icons.
+ */
+object SystemIconShape : Shape {
+    // Adaptive icon masks are paths in a 100 × 100 box.
+    private const val MASK_SIZE = 100f
+
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val mask = AdaptiveIconDrawable(0.toDrawable(), 0.toDrawable()).iconMask
+        val path = android.graphics.Path(mask).apply {
+            transform(android.graphics.Matrix().apply { setScale(size.width / MASK_SIZE, size.height / MASK_SIZE) })
+        }
+        return Outline.Generic(path.asComposePath())
+    }
+}
 
 /** Whether app icons show in their own colours ("Colored icons", with "Left with icons"). */
 val LocalColoredIcons = compositionLocalOf { false }

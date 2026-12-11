@@ -3,6 +3,8 @@ package com.lateralnord.sonetlauncher.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -39,7 +41,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -73,7 +75,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.Switch
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -258,11 +259,12 @@ fun LauncherPreferencesSheet(
             if (hideStatusBar) controller.hide(WindowInsetsCompat.Type.statusBars())
             else controller.show(WindowInsetsCompat.Type.statusBars())
         }
-        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
-            // App list style: one button per style, side by side, each showing its layout.
+        Column(Modifier.padding(start = SheetMargin, end = SheetMargin, bottom = 24.dp)) {
+            // App list style: one round button per style, side by side and centred, each
+            // showing its layout. The pills below are as far from them as they are apart.
             Row(
-                Modifier.selectableGroup().padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth().selectableGroup().padding(vertical = OptionGap),
+                horizontalArrangement = Arrangement.spacedBy(OptionGap, Alignment.CenterHorizontally),
             ) {
                 AppListStyle.entries.forEach { style ->
                     StyleButton(
@@ -270,28 +272,41 @@ fun LauncherPreferencesSheet(
                         label = stringResource(style.label),
                         selected = style == appListStyle,
                         onClick = { onAppListStyleChange(style) },
-                        modifier = Modifier.weight(1f),
                     )
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            // On (the default) shows the status bar; saved the other way round, as "hide".
-            SwitchRow(
-                label = stringResource(R.string.status_bar),
-                checked = !hideStatusBar,
-                onCheckedChange = { onHideStatusBarChange(!it) },
-            )
-            SwitchRow(
-                label = stringResource(R.string.strong_overlay),
-                checked = strongOverlay,
-                onCheckedChange = onStrongOverlayChange,
-            )
-            AnimatedVisibility(visible = appListStyle.showsIcons) {
-                SwitchRow(
-                    label = stringResource(R.string.colored_icons),
-                    checked = coloredIcons,
-                    onCheckedChange = onColoredIconsChange,
+            // On/off settings side by side, scrolling sideways if they don't fit. The row reaches
+            // the sheet's edges, so pills scroll out of sight there rather than at the margin.
+            Row(
+                Modifier
+                    .layout { measurable, constraints ->
+                        val margin = SheetMargin.roundToPx()
+                        val wide = constraints.maxWidth + 2 * margin
+                        val placeable = measurable.measure(constraints.copy(minWidth = wide, maxWidth = wide))
+                        layout(constraints.maxWidth, placeable.height) { placeable.place(-margin, 0) }
+                    }
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = SheetMargin),
+                horizontalArrangement = Arrangement.spacedBy(OptionGap),
+            ) {
+                // On (the default) shows the status bar; saved the other way round, as "hide".
+                PillToggle(
+                    label = stringResource(R.string.status_bar),
+                    checked = !hideStatusBar,
+                    onCheckedChange = { onHideStatusBarChange(!it) },
                 )
+                PillToggle(
+                    label = stringResource(R.string.strong_overlay),
+                    checked = strongOverlay,
+                    onCheckedChange = onStrongOverlayChange,
+                )
+                AnimatedVisibility(visible = appListStyle.showsIcons) {
+                    PillToggle(
+                        label = stringResource(R.string.colored_icons),
+                        checked = coloredIcons,
+                        onCheckedChange = onColoredIconsChange,
+                    )
+                }
             }
             // Shortcuts to the system settings that change how the home screen looks.
             Spacer(Modifier.height(16.dp))
@@ -301,6 +316,10 @@ fun LauncherPreferencesSheet(
     }
 }
 
+private val SheetMargin = 24.dp
+/** Space between the sheet's option buttons and pills, side by side and from row to row. */
+private val OptionGap = 8.dp
+
 private val AppListStyle.icon: Int
     get() = when (this) {
         AppListStyle.LeftWithIcons -> R.drawable.ic_list_left_with_icons
@@ -309,18 +328,18 @@ private val AppListStyle.icon: Int
     }
 
 /**
- * One choice of several, as a button with an icon (and [label] for screen readers): filled in
- * the accent colour when [selected] (like a switch that's on), plain otherwise.
+ * One choice of several, as a round button with an icon (and [label] for screen readers): filled in
+ * the accent colour when [selected] (like a [PillToggle] that's on), plain otherwise.
  */
 @Composable
-private fun StyleButton(icon: Int, label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun StyleButton(icon: Int, label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val container by animateColorAsState(if (selected) colors.primary else colors.surfaceContainerHighest, label = "styleButton")
     val content by animateColorAsState(if (selected) colors.onPrimary else colors.onSurfaceVariant, label = "styleButtonIcon")
     Box(
         modifier
-            .height(56.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .size(56.dp)
+            .clip(CircleShape)
             .background(container)
             .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
             .semantics { contentDescription = label },
@@ -351,19 +370,24 @@ private fun LinkRow(label: String, onClick: () -> Unit) {
     }
 }
 
-/** A label with a switch at the end; the whole row is the touch target. */
+/**
+ * An on/off setting as a pill with its [label]: in the accent colour when on and
+ * plain when off, like the [StyleButton]s. Tapping anywhere on it flips it.
+ */
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Row(
+private fun PillToggle(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val container by animateColorAsState(if (checked) colors.primary else colors.surfaceContainerHighest, label = "pill")
+    val content by animateColorAsState(if (checked) colors.onPrimary else colors.onSurfaceVariant, label = "pillLabel")
+    Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .toggleable(value = checked, onValueChange = onCheckedChange, role = Role.Switch),
-        verticalAlignment = Alignment.CenterVertically,
+            .heightIn(min = 40.dp)
+            .clip(CircleShape)
+            .background(container)
+            .toggleable(value = checked, onValueChange = onCheckedChange, role = Role.Switch)
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Spacer(Modifier.width(16.dp))
-        // The row handles the toggle, so the switch itself doesn't need to.
-        Switch(checked = checked, onCheckedChange = null)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = content, maxLines = 1)
     }
 }

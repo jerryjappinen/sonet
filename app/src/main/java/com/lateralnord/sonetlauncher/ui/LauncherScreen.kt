@@ -1134,26 +1134,36 @@ private fun AppButton(
     val alpha by animateFloatAsState(if (dimmed) 0.4f else 1f, label = "buttonAlpha")
     val fill = colorResource(if (darkText) android.R.color.system_accent1_900 else android.R.color.system_accent1_100)
     val content = colorResource(if (darkText) android.R.color.system_accent1_100 else android.R.color.system_accent1_900)
+    // With "Colored icons" the app's whole icon, background and all, is the button: smaller,
+    // in the system's icon shape, centred in the button's place so the slots still line up.
+    // Otherwise its glyph sits on a round button.
     val colored = app.coloredIcon?.takeIf { LocalColoredIcons.current }
     Box(
         // [modifier] first, so a scale in it (see homeContent) shrinks the button and its glow
         // together, towards the button's own centre.
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = alpha }
-            .wallpaperGlow(glow, RoundButtonSize * 0.85f)
-            .size(RoundButtonSize)
-            .clip(CircleShape)
-            .background(fill)
-            .clickable(role = Role.Button, onClickLabel = app.label, onClick = onClick)
-            .then(gestures),
+            .size(RoundButtonSize),
         contentAlignment = Alignment.Center,
     ) {
-        Image(
-            bitmap = colored ?: app.icon,
-            contentDescription = app.label,
-            modifier = Modifier.size(RoundButtonIconSize),
-            colorFilter = if (colored != null) null else ColorFilter.tint(content),
-        )
+        val size = if (colored != null) ColoredButtonSize else RoundButtonSize
+        Box(
+            Modifier
+                .wallpaperGlow(glow, size * 0.85f)
+                .size(size)
+                .clip(if (colored != null) SystemIconShape else CircleShape)
+                .then(if (colored != null) Modifier else Modifier.background(fill))
+                .clickable(role = Role.Button, onClickLabel = app.label, onClick = onClick)
+                .then(gestures),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                bitmap = colored ?: app.icon,
+                contentDescription = app.label,
+                modifier = Modifier.size(if (colored != null) ColoredButtonSize else RoundButtonIconSize),
+                colorFilter = if (colored != null) null else ColorFilter.tint(content),
+            )
+        }
     }
 }
 
@@ -1179,6 +1189,8 @@ private fun EmptySlot(visible: Boolean, highlighted: Boolean, color: Color, modi
 // How much a slot grows while a dragged app is over it.
 private const val SlotHoverScale = 1.12f
 private val RoundButtonIconSize = 30.dp
+// A coloured icon on its own, as a button (still a comfortable touch target).
+private val ColoredButtonSize = 48.dp
 
 // A little larger than a standard 56dp floating button.
 private val RoundButtonSize = 60.dp
