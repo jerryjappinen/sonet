@@ -1,5 +1,20 @@
 package com.lateralnord.sonetlauncher.ui
 
+import android.app.Activity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.height
@@ -129,6 +144,23 @@ private val TextShadowBlur = 6.dp
 private val FabNudge = 8.dp
 
 /** Everything the home screen can change. Implemented by the ViewModel. */
+/** How long an open folder and the home screen take to swap places. */
+private const val FolderFadeMillis = 220
+
+/**
+ * A part of the home screen (its list, or one round button) while a folder is open over it
+ * ([folderShown]): scaled down a little towards its own centre and faded out by [fade] (0 to 1),
+ * and hidden from screen readers.
+ */
+private fun Modifier.homeContent(folderShown: Boolean, fade: Float): Modifier = this
+    .graphicsLayer {
+        val scale = 1f - 0.08f * fade
+        scaleX = scale
+        scaleY = scale
+        alpha = 1f - fade
+    }
+    .then(if (folderShown) Modifier.clearAndSetSemantics { } else Modifier)
+
 /** [openFolder] value for the list of hidden apps; group ids are UUIDs, so it can't clash. */
 private const val HIDDEN_APPS = "hidden-apps"
 
@@ -185,6 +217,9 @@ fun LauncherScreen(
 
     // Id of the group open as a popup, or HIDDEN_APPS for the hidden apps list.
     var openFolder by rememberSaveable { mutableStateOf<String?>(null) }
+    // Where on screen (y, in pixels) the open folder's row was when it was opened: the folder's
+    // apps appear around there. Null (the hidden apps, opened from a menu): mid-screen.
+    var folderAnchorY by rememberSaveable { mutableStateOf<Float?>(null) }
     // Which main-list row ("app:<key>" / "group:<id>") has its long-press menu open.
     var openMenu by remember { mutableStateOf<String?>(null) }
     var nameDialog by remember { mutableStateOf<NameDialog?>(null) }
@@ -365,6 +400,20 @@ fun LauncherScreen(
     val sideInset = ((with(density) { screenWidth.toDp() } - MaxListWidth) / 2).coerceAtLeast(0.dp)
     val navBarPadding = WindowInsets.navigationBars.asPaddingValues()
 
+    // A folder (or the hidden apps) is open over the home screen. Not while an app dragged out
+    // of it is on its way into the list: the home screen comes back for the drop.
+    val folderShown = openFolder != null && drag.dragging == null
+    val homeFade by animateFloatAsState(if (folderShown) 1f else 0f, tween(durationMillis = FolderFadeMillis), label = "homeFade")
+    // The status bar goes away while a folder is open (the system animates it), and comes back
+    // afterwards unless "Hide status bar" keeps it hidden anyway.
+    val view = LocalView.current
+    LaunchedEffect(folderShown, hideStatusBar) {
+        val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
+        val controller = WindowCompat.getInsetsController(window, view)
+        if (folderShown) controller.hide(WindowInsetsCompat.Type.statusBars())
+        else if (!hideStatusBar) controller.show(WindowInsetsCompat.Type.statusBars())
+    }
+
     // No tint over the wallpaper, unless the user asks for one ("Wallpaper overlay") to keep the
     // list readable on busy images: see WallpaperScrim. Fades in and out when the setting changes.
     val scrim by animateColorAsState(if (strongOverlay) contrast.scrim else contrast.scrim.copy(alpha = 0f), label = "scrim")
@@ -403,13 +452,16 @@ fun LauncherScreen(
                 MenuItem(R.string.add_widget) { close(); widgetPickerSlot = widgetSlot }
                 MenuItem(R.string.preferences) { close(); showPreferences = true }
                 MenuItem(R.string.hidden_apps, enabled = sections.hidden.isNotEmpty()) {
-                    close(); openFolder = HIDDEN_APPS
+                    close(); folderAnchorY = null; openFolder = HIDDEN_APPS
                 }
             }
+            // The home screen's list (apps and widgets) and each round button shrink and fade
+            // away on their own while a folder is open, and are hidden from screen readers.
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .homeContent(folderShown, homeFade)
                     .nestedScroll(swipeDown)
                     .longPressOnEmptySpace(
                         areas = occupied,
@@ -593,8 +645,9 @@ fun LauncherScreen(
                             menuOpen = openMenu == menuKey,
                             onDismissMenu = { openMenu = null },
                             menu = {
-                                MenuItem(R.string.hide_app) { openMenu = null; actions.setHidden(app, true) }
-                                AppInfoAndUninstall(app) { openMenu = null }
+                                AppMenuItems(app, closeMenu = { openMenu = null }) {
+                                    MenuItem(R.string.hide_app) { openMenu = null; actions.setHidden(app, true) }
+                                }
                             },
                             leading = { AppIcon(app) },
                             // Highlighted when another app hovers over it; held, it shrinks and fades a little.
@@ -641,7 +694,10 @@ fun LauncherScreen(
                     ListRow(
                         title = group.name,
                         style = wallpaperStyle,
-                        onClick = { openFolder = group.id },
+                        onClick = {
+                            folderAnchorY = drag.boundsOf(DropTarget.Group(group.id))?.center?.y
+                            openFolder = group.id
+                        },
                         gestures = Modifier.longPress(
                             key = group.id,
                             onLongPress = {
@@ -692,10 +748,10 @@ fun LauncherScreen(
                     // Google Wallet's own icon if it's the wallet app, otherwise Sonet's wallet icon.
                     val icon = sections.buttons.walletIcon?.let { remember(it) { BitmapPainter(it) } }
                         ?: painterResource(R.drawable.ic_wallet)
-                    RoundButton(icon, stringResource(R.string.open_wallet), wallpaperStyle, glow = scrim) { openWallet(context, wallet) }
+                    RoundButton(icon, stringResource(R.string.open_wallet), wallpaperStyle, glow = scrim, Modifier.homeContent(folderShown, homeFade)) { openWallet(context, wallet) }
                 }
                 if (sections.buttons.cameraPackage != null) {
-                    RoundButton(painterResource(R.drawable.ic_camera), stringResource(R.string.open_camera), wallpaperStyle, glow = scrim) { openCamera(context) }
+                    RoundButton(painterResource(R.drawable.ic_camera), stringResource(R.string.open_camera), wallpaperStyle, glow = scrim, Modifier.homeContent(folderShown, homeFade)) { openCamera(context) }
                 }
             }
 
@@ -714,6 +770,8 @@ fun LauncherScreen(
             FolderPopupHost(
                 sections = sections,
                 openFolder = openFolder,
+                anchorY = folderAnchorY,
+                style = wallpaperStyle,
                 onClose = { openFolder = null },
                 actions = actions,
                 drag = drag,
@@ -786,6 +844,8 @@ fun LauncherScreen(
 private fun FolderPopupHost(
     sections: AppSections,
     openFolder: String?,
+    anchorY: Float?,
+    style: RowStyle,
     onClose: () -> Unit,
     actions: LauncherActions,
     drag: DragState,
@@ -794,30 +854,44 @@ private fun FolderPopupHost(
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val isHidden = openFolder == HIDDEN_APPS
-    val group = openFolder?.takeUnless { isHidden }?.let(sections::group)
+    // The folder shown: the open one, or, while it animates away, the one just closed.
+    var shownFolder by remember { mutableStateOf(openFolder) }
+    if (openFolder != null) shownFolder = openFolder
+    val isHidden = shownFolder == HIDDEN_APPS
+    val group = shownFolder?.takeUnless { isHidden }?.let(sections::group)
     val apps = if (isHidden) sections.hidden else group?.apps.orEmpty()
 
     LaunchedEffect(openFolder, apps.isEmpty()) {
         if (openFolder != null && apps.isEmpty()) onClose()
     }
-    if (openFolder == null || apps.isEmpty()) return
+    val folderId = shownFolder ?: return
+    if (apps.isEmpty()) return
 
-    var openMenu by remember(openFolder) { mutableStateOf<String?>(null) }
+    var openMenu by remember(folderId) { mutableStateOf<String?>(null) }
     var fingerDown by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf(Rect.Zero) }
     // Where the held app was pressed, and whether it has been dragged out of the panel.
     var pressedAt by remember { mutableStateOf(Offset.Zero) }
-    var draggedOut by remember(openFolder) { mutableStateOf(false) }
+    var draggedOut by remember(folderId) { mutableStateOf(false) }
     // The app being held, where the finger is, and whether it has moved far enough to count
     // as a drag: shown straight away, before the app leaves the panel.
-    var heldApp by remember(openFolder) { mutableStateOf<AppEntry?>(null) }
+    var heldApp by remember(folderId) { mutableStateOf<AppEntry?>(null) }
     var fingerAt by remember { mutableStateOf(Offset.Zero) }
-    var movedInside by remember(openFolder) { mutableStateOf(false) }
+    var movedInside by remember(folderId) { mutableStateOf(false) }
     val menuCloseDistance = with(density) { 16.dp.toPx() }
     val outMargin = with(density) { DragOutMargin.toPx() }
+    // Settles into place from the folder's row as the home screen shrinks away behind it, and
+    // the reverse on closing.
+    val screenHeight = LocalWindowInfo.current.containerSize.height.toFloat()
+    val origin = TransformOrigin(0.5f, if (anchorY != null && screenHeight > 0f) (anchorY / screenHeight).coerceIn(0f, 1f) else 0.5f)
+    AnimatedVisibility(
+        visible = openFolder != null,
+        enter = fadeIn(tween(FolderFadeMillis)) + scaleIn(tween(FolderFadeMillis), initialScale = 1.06f, transformOrigin = origin),
+        exit = fadeOut(tween(FolderFadeMillis)) + scaleOut(tween(FolderFadeMillis), targetScale = 1.06f, transformOrigin = origin),
+    ) {
     FolderPopup(
         title = if (isHidden) stringResource(R.string.hidden_apps) else group!!.group.name,
+        anchorY = anchorY,
         apps = apps,
         onDismiss = onClose,
         hidden = draggedOut,
@@ -826,7 +900,7 @@ private fun FolderPopupHost(
         CompositionLocalProvider(LocalMenuFingerDown provides fingerDown) {
             ListRow(
                 title = app.label,
-                style = surfaceRowStyle(),
+                style = style,
                 onClick = { onClose(); launchApp(context, app) },
                 gestures = if (group == null) {
                     Modifier.longPress(
@@ -893,12 +967,13 @@ private fun FolderPopupHost(
                 menuOpen = openMenu == app.key,
                 onDismissMenu = { openMenu = null },
                 menu = {
-                    if (isHidden) {
-                        MenuItem(R.string.unhide_app) { openMenu = null; actions.setHidden(app, false) }
-                    } else {
-                        MenuItem(R.string.hide_app) { openMenu = null; actions.setHidden(app, true) }
+                    AppMenuItems(app, closeMenu = { openMenu = null }) {
+                        if (isHidden) {
+                            MenuItem(R.string.unhide_app) { openMenu = null; actions.setHidden(app, false) }
+                        } else {
+                            MenuItem(R.string.hide_app) { openMenu = null; actions.setHidden(app, true) }
+                        }
                     }
-                    AppInfoAndUninstall(app) { openMenu = null }
                 },
                 leading = { AppIcon(app) },
                 // Like the main list: shrinks and fades a little while held, fades more once dragged.
@@ -909,11 +984,13 @@ private fun FolderPopupHost(
         }
     }
 
-    // The held app follows the finger inside the panel too. Once it's dragged out, the main
+    }
+
+    // The held app follows the finger inside the folder too. Once it's dragged out, the main
     // list's drag takes over drawing it.
     val held = heldApp
     if (held != null && movedInside && !draggedOut) {
-        DragGhost(held, pointer = { fingerAt }, style = surfaceRowStyle(), iconSize = DragIconSize)
+        DragGhost(held, pointer = { fingerAt }, style = style, iconSize = DragIconSize)
     }
 }
 
@@ -927,10 +1004,12 @@ private fun MenuItem(label: Int, enabled: Boolean = true, onClick: () -> Unit) {
     )
 }
 
+/** An app's long-press menu: App info, then [hideItem] (hide or unhide), then Uninstall. */
 @Composable
-private fun AppInfoAndUninstall(app: AppEntry, closeMenu: () -> Unit) {
+private fun AppMenuItems(app: AppEntry, closeMenu: () -> Unit, hideItem: @Composable () -> Unit) {
     val context = LocalContext.current
     MenuItem(R.string.app_info) { closeMenu(); openAppInfo(context, app) }
+    hideItem()
     if (app.canUninstall) {
         MenuItem(R.string.uninstall) { closeMenu(); uninstallApp(context, app) }
     }
@@ -942,10 +1021,19 @@ private fun AppInfoAndUninstall(app: AppEntry, closeMenu: () -> Unit) {
  * overlay's tint sits behind it (clear when the setting is off).
  */
 @Composable
-private fun RoundButton(icon: Painter, description: String, style: RowStyle, glow: Color, onClick: () -> Unit) {
+private fun RoundButton(
+    icon: Painter,
+    description: String,
+    style: RowStyle,
+    glow: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     Surface(
         onClick = onClick,
-        modifier = Modifier
+        // [modifier] first, so a scale in it (see homeContent) shrinks the button, its outline and
+        // its glow together, towards the button's own centre.
+        modifier = modifier
             .wallpaperGlow(glow, RoundButtonSize * 0.85f)
             .size(RoundButtonSize),
         shape = CircleShape,
