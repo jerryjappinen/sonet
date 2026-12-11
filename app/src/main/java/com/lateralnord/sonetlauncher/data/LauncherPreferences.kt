@@ -11,10 +11,10 @@ import kotlinx.coroutines.flow.asStateFlow
  * left to right. Saved by name, so reordering is safe.
  */
 enum class AppListStyle {
-    /** Left-aligned, names only. */
-    Left,
     /** Left-aligned, with app icons. The original look, and the default. */
     LeftWithIcons,
+    /** Left-aligned, names only. */
+    Left,
     /** Centred names only. */
     Centered,
 }
