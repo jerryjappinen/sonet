@@ -224,6 +224,9 @@ fun LauncherPreferencesSheet(
     // Only shown with "Left with icons", the one style that shows icons.
     coloredIcons: Boolean,
     onColoredIconsChange: (Boolean) -> Unit,
+    // Null when there's no work profile: then there's no Work apps pill.
+    workAppsOn: Boolean?,
+    onWorkAppsOnChange: (Boolean) -> Unit,
     // Open the system's own settings for these.
     onChangeWallpaper: () -> Unit,
     onChangeFontSize: () -> Unit,
@@ -302,6 +305,14 @@ fun LauncherPreferencesSheet(
                         checked = strongOverlay,
                         onCheckedChange = onStrongOverlayChange,
                     )
+                    // Off pauses the work profile, as in Quick Settings.
+                    workAppsOn?.let { on ->
+                        PillToggle(
+                            label = stringResource(R.string.work_apps),
+                            checked = on,
+                            onCheckedChange = onWorkAppsOnChange,
+                        )
+                    }
                     // Elsewhere: the system settings that change how the home screen looks, then the
                     // hidden apps. Pills like the settings (never "on").
                     PillButton(stringResource(R.string.change_wallpaper), onChangeWallpaper)

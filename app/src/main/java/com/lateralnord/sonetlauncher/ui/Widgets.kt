@@ -88,10 +88,13 @@ import androidx.compose.runtime.LaunchedEffect
 import kotlin.math.abs
 import kotlin.math.ceil
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.lateralnord.sonetlauncher.R
 import com.lateralnord.sonetlauncher.data.MainSection
 import com.lateralnord.sonetlauncher.data.PlacedWidget
@@ -476,18 +479,33 @@ private fun widgetHeightRange(info: AppWidgetProviderInfo): ClosedRange<Dp> {
 
 private val MaxWidgetHeight = 640.dp
 
-private class WidgetChoice(val info: AppWidgetProviderInfo, val label: String, val appName: String)
+private class WidgetChoice(val info: AppWidgetProviderInfo, val label: String, val appName: String) {
+    /** Kept once loaded, so scrolling back to the widget shows it at once. */
+    var preview: WidgetPreview? by mutableStateOf(null)
+}
+
+/** Every widget there is to pick, grouped by app. Asks the system a lot: not for the main thread. */
+private fun loadWidgetChoices(context: Context, host: WidgetHost): List<WidgetChoice> {
+    val pm = context.packageManager
+    return host.availableWidgets().map { (info, app) ->
+        val appName = app?.let { pm.getApplicationLabel(it).toString() } ?: info.provider.packageName
+        WidgetChoice(info = info, label = info.loadLabel(pm), appName = appName)
+    }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, WidgetChoice::appName).thenBy(String.CASE_INSENSITIVE_ORDER, WidgetChoice::label))
+}
 
 /** What the picker shows for a widget, best first. */
 private sealed interface WidgetPreview {
     /** A live layout of the widget, as the app generated it (Android 15+) or designed it. */
     class Layout(val views: RemoteViews) : WidgetPreview
+    /** The layout the widget designed for its preview, set as the initial layout in [info]. */
+    class InitialLayout(val info: AppWidgetProviderInfo) : WidgetPreview
     /** A picture of the widget. */
     class Picture(val image: ImageBitmap) : WidgetPreview
     /** No preview at all: the app's icon stands in. */
     class Icon(val image: ImageBitmap?) : WidgetPreview
 }
 
+/** Can take long, when the system is busy: not for the main thread. */
 private fun loadWidgetPreview(context: Context, host: WidgetHost, info: AppWidgetProviderInfo): WidgetPreview {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
         info.generatedPreviewCategories and AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN != 0
@@ -497,6 +515,11 @@ private fun loadWidgetPreview(context: Context, host: WidgetHost, info: AppWidge
         }.getOrNull()?.let { return WidgetPreview.Layout(it) }
     }
     if (info.previewLayout != 0) {
+        // [RemoteViews] can only be made here for personal apps. For others, the widget's view
+        // can still show the layout, as the one it starts with.
+        if (info.profile != Process.myUserHandle()) {
+            return WidgetPreview.InitialLayout(info.clone().apply { initialLayout = info.previewLayout })
+        }
         return WidgetPreview.Layout(RemoteViews(info.provider.packageName, info.previewLayout))
     }
     val dpi = context.resources.displayMetrics.densityDpi
@@ -518,16 +541,12 @@ fun WidgetShelf(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val choices = remember {
-        val pm = context.packageManager
-        host.manager.getInstalledProvidersForProfile(Process.myUserHandle()).map { info ->
-            val appName = runCatching {
-                pm.getApplicationLabel(pm.getApplicationInfo(info.provider.packageName, 0)).toString()
-            }.getOrDefault(info.provider.packageName)
-            WidgetChoice(info = info, label = info.loadLabel(pm), appName = appName)
-        }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, WidgetChoice::appName).thenBy(String.CASE_INSENSITIVE_ORDER, WidgetChoice::label))
+    // Null until loaded, in the background: the shelf's space is kept free meanwhile.
+    val loaded by produceState<List<WidgetChoice>?>(null) {
+        value = withContext(Dispatchers.IO) { loadWidgetChoices(context, host) }
     }
-    if (choices.isEmpty()) {
+    val choices = loaded.orEmpty()
+    if (loaded?.isEmpty() == true) {
         Text(stringResource(R.string.no_widgets), modifier.padding(contentPadding).padding(vertical = 16.dp))
         return
     }
@@ -538,7 +557,7 @@ fun WidgetShelf(
         verticalArrangement = Arrangement.spacedBy(ShelfGap),
         horizontalArrangement = Arrangement.spacedBy(ShelfGap),
     ) {
-        items(choices, key = { it.info.provider.flattenToString() }) { choice ->
+        items(choices, key = { it.info.provider.flattenToString() + it.info.profile }) { choice ->
             WidgetPreviewItem(choice, host) { onPick(choice.info) }
         }
     }
@@ -547,14 +566,18 @@ fun WidgetShelf(
 /**
  * One widget in the shelf: its preview, centred in a cell. Previews are laid out at the
  * size the widget will have when added, then scaled down to fit the cell, so they look like
- * the real thing in miniature.
+ * the real thing in miniature. The cell is empty (but can be picked) until the preview has
+ * loaded, in the background; then it fades in.
  */
 @Composable
 private fun WidgetPreviewItem(choice: WidgetChoice, host: WidgetHost, onClick: () -> Unit) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val info = choice.info
-    val preview = remember(choice) { loadWidgetPreview(context, host, info) }
+    LaunchedEffect(choice) {
+        if (choice.preview == null) choice.preview = withContext(Dispatchers.IO) { loadWidgetPreview(context, host, info) }
+    }
+    val shown by animateFloatAsState(if (choice.preview != null) 1f else 0f, label = "preview")
     val corner = dimensionResource(android.R.dimen.system_app_widget_background_radius)
     val height = defaultWidgetHeight(info)
     // Widgets on the home screen get the screen's width, less its side margins, at most.
@@ -565,9 +588,11 @@ private fun WidgetPreviewItem(choice: WidgetChoice, host: WidgetHost, onClick: (
             .clip(RoundedCornerShape(corner))
             .clickable(onClick = onClick)
             // Read out as the widget's name, not as whatever the preview happens to show.
-            .clearAndSetSemantics { contentDescription = choice.label; role = Role.Button },
+            .clearAndSetSemantics { contentDescription = choice.label; role = Role.Button }
+            .graphicsLayer { alpha = shown },
         contentAlignment = Alignment.Center,
     ) {
+        val preview = choice.preview ?: return@BoxWithConstraints
         // As wide as it asks to be, by default; never wider than the home screen.
         val minimumWidth = with(density) { info.minWidth.toDp() }
         val columns = if (info.targetCellWidth > 0) info.targetCellWidth else cellsFor(minimumWidth, CellWidth)
@@ -576,14 +601,14 @@ private fun WidgetPreviewItem(choice: WidgetChoice, host: WidgetHost, onClick: (
         // The widget, made once, and how big its content wants to be at that size: some draw
         // at a fixed size larger than what launchers give them, and would be cut off.
         val hostView = remember(choice) {
-            (preview as? WidgetPreview.Layout)?.let { layout ->
+            if (preview !is WidgetPreview.Layout && preview !is WidgetPreview.InitialLayout) null else {
                 AppWidgetHostView(context).apply {
                     setPadding(0, 0, 0, 0)
-                    setAppWidget(View.NO_ID, info)
+                    setAppWidget(View.NO_ID, (preview as? WidgetPreview.InitialLayout)?.info ?: info)
                     // Its size, as on the home screen, so a layout made for several sizes shows
                     // the one that fits.
                     updateAppWidgetSize(Bundle(), listOf(SizeF(homeWidth.value, height.value)))
-                    updateAppWidget(layout.views)
+                    updateAppWidget((preview as? WidgetPreview.Layout)?.views)
                     // Only a picture: the sheet takes every touch.
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 }
@@ -606,7 +631,7 @@ private fun WidgetPreviewItem(choice: WidgetChoice, host: WidgetHost, onClick: (
         // Shrunk to fit the cell, never enlarged.
         val scale = minOf(1f, maxWidth / width, maxHeight / layoutHeight)
         when (preview) {
-            is WidgetPreview.Layout -> Box(Modifier.size(width * scale, layoutHeight * scale), contentAlignment = Alignment.Center) {
+            is WidgetPreview.Layout, is WidgetPreview.InitialLayout -> Box(Modifier.size(width * scale, layoutHeight * scale), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier
                         // Laid out full size, then drawn smaller.

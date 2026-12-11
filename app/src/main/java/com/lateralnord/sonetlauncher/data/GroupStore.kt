@@ -76,9 +76,11 @@ class GroupStore(context: Context) {
     /** Deletes the group; its apps go back to the main list. */
     fun ungroup(id: String) = update { groups -> groups.filterNot { it.id == id } }
 
-    fun addMember(id: String, member: String) = update { groups ->
-        groups.withoutMembers(listOf(member)).map {
-            if (it.id == id) it.copy(members = it.members + member) else it
+    fun addMember(id: String, member: String) = addMembers(id, listOf(member))
+
+    fun addMembers(id: String, members: List<String>) = update { groups ->
+        groups.withoutMembers(members).map {
+            if (it.id == id) it.copy(members = it.members + members) else it
         }
     }
 

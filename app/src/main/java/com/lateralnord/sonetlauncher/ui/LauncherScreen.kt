@@ -2,6 +2,7 @@ package com.lateralnord.sonetlauncher.ui
 
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -204,6 +205,8 @@ interface LauncherActions {
     fun setStrongOverlay(strong: Boolean)
     fun setHideStatusBar(hide: Boolean)
     fun setColoredIcons(colored: Boolean)
+    /** Switches all work apps on or off (the whole work profile). */
+    fun setWorkAppsOn(on: Boolean)
     /** Puts [app] on the round button in [slot] (0 is the bottom); see withAppInSlot. */
     fun placeInSlot(app: AppEntry, slot: Int)
     /** Takes [app] off its round button, back to where it was in the list. */
@@ -421,13 +424,13 @@ fun LauncherScreen(
         if (buttons.any { it.key == app.key }) return emptyList()
         fun placeAt(slot: Int) {
             place(slot)
-            announce(resources.getString(R.string.a11y_added_to_buttons, app.label))
+            announce(resources.getString(R.string.a11y_added_to_buttons, app.name))
         }
         return if (buttons.size < BUTTON_SLOTS) {
             listOf(a11yAction(resources.getString(R.string.a11y_add_to_buttons)) { placeAt(buttons.size) })
         } else {
             buttons.mapIndexed { slot, other ->
-                a11yAction(resources.getString(R.string.a11y_replace_button, other.label)) { placeAt(slot) }
+                a11yAction(resources.getString(R.string.a11y_replace_button, other.name)) { placeAt(slot) }
             }
         }
     }
@@ -437,7 +440,7 @@ fun LauncherScreen(
         val last = mainSections.lastIndex
         fun move(label: Int, target: DropTarget) = add(a11yAction(resources.getString(label)) {
             onDrop(app, target)
-            announce(resources.getString(R.string.a11y_moved, app.label))
+            announce(resources.getString(R.string.a11y_moved, app.name))
         })
         if (sectionIndex > 0) {
             move(R.string.a11y_move_to_previous_section, DropTarget.Section(mainSections[sectionIndex - 1].dividerId))
@@ -451,7 +454,7 @@ fun LauncherScreen(
             val group = section.group
             add(a11yAction(resources.getString(R.string.a11y_add_to_folder, group.name)) {
                 onDrop(app, DropTarget.Group(group.id))
-                announce(resources.getString(R.string.a11y_added_to_folder, app.label, group.name))
+                announce(resources.getString(R.string.a11y_added_to_folder, app.name, group.name))
             })
         }
         addAll(buttonActions(app) { onDrop(app, DropTarget.Slot(it)) })
@@ -462,7 +465,7 @@ fun LauncherScreen(
         if (groupId != null) {
             add(a11yAction(resources.getString(R.string.a11y_remove_from_folder)) {
                 onDropFromFolder(app, groupId, null)
-                announce(resources.getString(R.string.a11y_removed_from_folder, app.label))
+                announce(resources.getString(R.string.a11y_removed_from_folder, app.name))
             })
         }
         addAll(buttonActions(app) { onDropFromFolder(app, groupId, DropTarget.Slot(it)) })
@@ -471,11 +474,11 @@ fun LauncherScreen(
     fun roundButtonActions(app: AppEntry, slot: Int) = buildList {
         add(a11yAction(resources.getString(R.string.a11y_remove_from_buttons)) {
             actions.removeFromSlots(app)
-            announce(resources.getString(R.string.a11y_removed_from_buttons, app.label))
+            announce(resources.getString(R.string.a11y_removed_from_buttons, app.name))
         })
         fun moveTo(label: Int, to: Int) = add(a11yAction(resources.getString(label)) {
             actions.placeInSlot(app, to)
-            announce(resources.getString(R.string.a11y_moved, app.label))
+            announce(resources.getString(R.string.a11y_moved, app.name))
         })
         if (slot < sections.buttons.lastIndex) moveTo(R.string.a11y_move_button_up, slot + 1)
         if (slot > 0) moveTo(R.string.a11y_move_button_down, slot - 1)
@@ -754,7 +757,9 @@ fun LauncherScreen(
                         }
                         val menuKey = "app:" + app.key
                         ListRow(
-                            title = app.label,
+                            title = app.name,
+                            stateDescription = appState(app),
+                            trailing = { AppMark(app, wallpaperStyle) },
                             style = wallpaperStyle,
                             onClick = { launchApp(context, app) },
                             gestures = Modifier.longPressDrag(
@@ -985,6 +990,8 @@ fun LauncherScreen(
             onHideStatusBarChange = actions::setHideStatusBar,
             coloredIcons = coloredIcons,
             onColoredIconsChange = actions::setColoredIcons,
+            workAppsOn = sections.workAppsOn,
+            onWorkAppsOnChange = actions::setWorkAppsOn,
             onChangeWallpaper = { openWallpaperSettings(context) },
             onChangeFontSize = { openFontSizeSettings(context) },
             widgetHost = widgetHost,
@@ -1081,7 +1088,9 @@ private fun FolderPopupHost(
     ) { app ->
         CompositionLocalProvider(LocalMenuFingerDown provides fingerDown) {
             ListRow(
-                title = app.label,
+                title = app.name,
+                stateDescription = appState(app),
+                trailing = { AppMark(app, style) },
                 style = style,
                 onClick = { onClose(); launchApp(context, app) },
                 // Hold for the menu; drag clearly out of the panel to take the app out of the
@@ -1223,6 +1232,8 @@ private fun AppButton(
     // in the system's icon shape, centred in the button's place so the slots still line up.
     // Otherwise its glyph sits on a round button.
     val colored = app.coloredIcon?.takeIf { LocalColoredIcons.current }
+    // Not marked as a work or paused app to see, but screen readers say so.
+    val state = appState(app)
     Box(
         // [modifier] first, so a scale in it (see homeContent) shrinks the button and its glow
         // together, towards the button's own centre.
@@ -1239,13 +1250,16 @@ private fun AppButton(
                 .clip(if (colored != null) SystemIconShape else CircleShape)
                 .then(if (colored != null) Modifier else Modifier.background(fill))
                 .clickable(role = Role.Button, onClickLabel = stringResource(R.string.a11y_open), onClick = onClick)
-                .semantics { if (accessibilityActions.isNotEmpty()) customActions = accessibilityActions }
+                .semantics {
+                    if (accessibilityActions.isNotEmpty()) customActions = accessibilityActions
+                    state?.let { stateDescription = it }
+                }
                 .then(gestures),
             contentAlignment = Alignment.Center,
         ) {
             Image(
                 bitmap = colored ?: app.icon,
-                contentDescription = app.label,
+                contentDescription = app.name,
                 modifier = Modifier.size(if (colored != null) ColoredButtonSize else RoundButtonIconSize),
                 colorFilter = if (colored != null) null else ColorFilter.tint(content),
             )
