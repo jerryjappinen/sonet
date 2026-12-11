@@ -1,11 +1,19 @@
 package com.lateralnord.sonetlauncher.ui
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
@@ -22,6 +30,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import kotlin.math.roundToInt
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -78,66 +88,86 @@ import androidx.compose.ui.graphics.Color
 import com.lateralnord.sonetlauncher.R
 import com.lateralnord.sonetlauncher.data.AppEntry
 
-private const val ScrimAlpha = 0.5f
-
 /**
- * A group opened as a popup over the home screen. [row] draws each app.
+ * A group (or the hidden apps) opened over the home screen. Not a panel: the apps sit straight
+ * on the wallpaper, in a column narrower than the home screen's list. The home screen's own
+ * content fades away behind it (see LauncherScreen). [row] draws each app.
+ *
+ * The apps appear around [anchorY] (where the folder's row was on screen; mid-screen if null),
+ * moved up or down as needed to stay on screen. A list too long for the screen fills its whole
+ * height instead, scrolled to the top so the first app shows.
  *
  * Drawn inside the home screen's own window rather than as a dialog, so an app dragged out of
- * it can carry on into the main list in the same gesture. [hidden] fades it out (while such a
- * drag is under way) but keeps it composed, since the row being dragged owns the gesture.
- * [onBounds] reports where the panel is on screen.
+ * it can carry on into the main list in the same gesture. Screen readers still treat it as a
+ * pane of its own ([title]), and the home screen behind it is hidden from them while it's open.
+ * [hidden] fades it out (while such a drag is under way) but keeps it composed, since the row
+ * being dragged owns the gesture. [onBounds] reports where the apps are on screen: a tap
+ * anywhere else closes it.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FolderPopup(
     title: String,
+    anchorY: Float?,
     apps: List<AppEntry>,
     onDismiss: () -> Unit,
     hidden: Boolean = false,
     onBounds: (Rect) -> Unit = {},
     row: @Composable (AppEntry) -> Unit,
 ) {
-    var panel by remember { mutableStateOf(Rect.Zero) }
-    val appear = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { appear.animateTo(1f, tween(durationMillis = 160)) }
+    // Where each row on screen is, and the area they cover together.
+    val rowBounds = remember { mutableStateMapOf<String, Rect>() }
+    val rowsArea by remember {
+        derivedStateOf {
+            val rects = rowBounds.values.filter { !it.isEmpty }
+            if (rects.isEmpty()) Rect.Zero
+            else Rect(rects.minOf { it.left }, rects.minOf { it.top }, rects.maxOf { it.right }, rects.maxOf { it.bottom })
+        }
+    }
+    LaunchedEffect(rowsArea) { onBounds(rowsArea) }
     val visible by animateFloatAsState(if (hidden) 0f else 1f, tween(durationMillis = 150), label = "folder")
+    val statusBar = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
+    val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(
         Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = appear.value * visible }
-            .background(Color.Black.copy(alpha = ScrimAlpha))
-            // Taps outside the panel close it; the panel itself sits on top and blocks the list.
-            .pointerInput(Unit) { detectTapGestures { if (it !in panel) onDismiss() } },
+            .graphicsLayer { alpha = visible }
+            // Taps beside or between the apps close it; the rows take their own taps.
+            .pointerInput(Unit) { detectTapGestures { if (it !in rowsArea) onDismiss() } }
+            .semantics { paneTitle = title },
         contentAlignment = Alignment.Center,
     ) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            // The same as the bottom sheets (widget picker, Launcher preferences) use by default.
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+        LazyColumn(
             modifier = Modifier
-                .padding(horizontal = 44.dp)
-                .widthIn(max = 560.dp)
-                .fillMaxWidth()
-                .graphicsLayer {
-                    val scale = 0.92f + 0.08f * appear.value
-                    scaleX = scale
-                    scaleY = scale
+                // As tall as its apps (up to the whole screen), placed around the anchor.
+                .layout { measurable, constraints ->
+                    val list = measurable.measure(constraints.copy(minHeight = 0))
+                    val space = constraints.maxHeight
+                    val y = when {
+                        list.height >= space -> 0
+                        anchorY == null -> (space - list.height) / 2
+                        else -> (anchorY - list.height / 2f).roundToInt().coerceIn(0, space - list.height)
+                    }
+                    layout(list.width, space) { list.place(0, y) }
                 }
-                .onGloballyPositioned { panel = it.boundsInRoot(); onBounds(panel) },
+                .padding(horizontal = FolderSideMargin)
+                .widthIn(max = FolderMaxWidth)
+                .fillMaxWidth(),
+            // Room for the system bars: a short list never goes under them, and a long one
+            // scrolls under them but starts and ends clear of them.
+            contentPadding = PaddingValues(top = statusBar + 24.dp, bottom = navigationBar + 24.dp),
         ) {
-            // Just the apps, no visible title (it's kept for screen readers). The padding is part
-            // of the list, so scrolled rows run all the way to the panel's rounded edges.
-            Column(Modifier.semantics { paneTitle = title }) {
-                LazyColumn(
-                    modifier = Modifier.heightIn(max = 560.dp),
-                    contentPadding = PaddingValues(vertical = 16.dp),
-                ) {
-                    items(apps, key = { it.key }) { row(it) }
-                }
+            items(apps, key = { it.key }) { app ->
+                Box(Modifier.onGloballyPositioned { rowBounds[app.key] = it.boundsInRoot() }) { row(app) }
+                DisposableEffect(app.key) { onDispose { rowBounds.remove(app.key) } }
             }
         }
     }
 }
+
+/** An open folder's column is this much in from each side, and no wider than [FolderMaxWidth]. */
+private val FolderSideMargin = 40.dp
+private val FolderMaxWidth = 440.dp
 
 /** Asks for a group name; used both when creating and renaming a group. */
 @Composable
