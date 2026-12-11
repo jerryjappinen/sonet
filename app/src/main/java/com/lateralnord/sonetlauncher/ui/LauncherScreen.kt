@@ -89,7 +89,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import com.lateralnord.sonetlauncher.data.withNewSection
 import java.util.UUID
 import com.lateralnord.sonetlauncher.data.withAppIn
-import com.lateralnord.sonetlauncher.data.withDividerAt
 import com.lateralnord.sonetlauncher.system.expandNotificationShade
 import com.lateralnord.sonetlauncher.system.launchApp
 import com.lateralnord.sonetlauncher.system.openAppInfo
@@ -140,7 +139,7 @@ interface LauncherActions {
     fun renameGroup(groupId: String, name: String)
     fun ungroup(groupId: String)
     fun setHidden(app: AppEntry, hidden: Boolean)
-    /** Saves the main list's sections as given, e.g. after dragging an app or a divider. */
+    /** Saves the main list's sections as given, e.g. after dragging an app. */
     fun saveSections(main: List<MainSection>)
     fun setAppListStyle(style: AppListStyle)
     fun setStrongOverlay(strong: Boolean)
@@ -214,25 +213,19 @@ fun LauncherScreen(
     val occupied = remember { OccupiedAreas() }
     // The finger that opened a long-press menu is still down (see LocalMenuFingerDown).
     var fingerDown by remember { mutableStateOf(false) }
-    // While a divider is dragged: the apps (of the two sections around it) currently above it.
-    var dividerAbove by remember { mutableStateOf<Set<String>?>(null) }
     // Just dropped: shown until the saved sections come back, so the list doesn't flicker.
     var settling by remember { mutableStateOf<List<MainSection>?>(null) }
     LaunchedEffect(sections.main) { settling = null }
 
     // The main list as shown: while dragging, previews where things would land.
     val draggedApp = drag.dragging
-    val draggedDivider = drag.draggingDivider
     val mainSections = settling ?: run {
         val target = drag.targetSection
-        val above = dividerAbove
         when {
             draggedApp != null && drag.moved && target != null -> sections.main.withAppIn(draggedApp, target.dividerId)
-            draggedDivider != null && above != null -> sections.main.withDividerAt(draggedDivider, above)
             else -> sections.main
         }
     }
-    val currentMain by rememberUpdatedState(mainSections)
     // Where widgets can sit in the list as shown, and the widgets whose app is still there.
     val widgetSlots = widgetSlots(mainSections)
     val shownWidgets = widgets.mapNotNull { w -> widgetHost.info(w.id)?.let { w to it } }
@@ -321,33 +314,6 @@ fun LauncherScreen(
         }
     }
 
-    /**
-     * While a divider is dragged, works out which apps are above it: of the two sections
-     * around it, as currently shown, those whose rows are above the finger. Rows scrolled
-     * out of view count as above if they come before the visible ones and below otherwise.
-     */
-    fun updateDividerPreview() {
-        val id = drag.draggingDivider ?: return
-        if (!drag.moved) return
-        val main = currentMain
-        val k = main.indexOfFirst { it.dividerId == id }
-        if (k <= 0) return
-        val combined = main[k - 1].apps + main[k].apps
-        if (combined.size < 2) return
-        val y = drag.pointer.y
-        var seenVisible = false
-        var split = combined.size
-        for ((i, app) in combined.withIndex()) {
-            val rect = drag.boundsOf(DropTarget.App(app.key))
-            if (rect == null) {
-                if (seenVisible) { split = i; break } else continue
-            }
-            seenVisible = true
-            if (rect.center.y >= y) { split = i; break }
-        }
-        dividerAbove = combined.take(split.coerceIn(1, combined.size - 1)).mapTo(HashSet()) { it.key }
-    }
-
     // Home while already home, or Back: close everything and return to the top.
     LaunchedEffect(homePressed) { homePressed.collect { resetToTop() } }
     BackHandler { resetToTop() }
@@ -357,7 +323,7 @@ fun LauncherScreen(
         if (drag.hovered != null) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
     }
     // ...and each time the list rearranges under a drag.
-    LaunchedEffect(drag.targetSection, dividerAbove) {
+    LaunchedEffect(drag.targetSection) {
         if (drag.moved) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
     }
 
@@ -388,7 +354,6 @@ fun LauncherScreen(
                     currentUpdateWidgetDrop()
                 } else {
                     drag.updateHover()
-                    updateDividerPreview()
                 }
             }
             withFrameNanos { }
@@ -560,45 +525,21 @@ fun LauncherScreen(
                         val dividerId: String = section.dividerId
                         widgetItems(WidgetSlot.beforeDivider(dividerId))
                         item(key = "divider:$dividerId") {
-                            val isDragged = drag.draggingDivider == dividerId
-                            val pinnable = LocalPinnableContainer.current
-                            DisposableEffect(isDragged) {
-                                val handle = if (isDragged) pinnable?.pin() else null
-                                onDispose { handle?.release() }
-                            }
                             val menuKey = "divider:$dividerId"
+                            // Not draggable (sections are in alphabetical order, so moving the
+                            // gap would only confuse): a long press shows the home screen menu.
                             DividerRow(
-                                gestures = Modifier.longPressDrag(
+                                gestures = Modifier.longPress(
                                     key = dividerId,
                                     onLongPress = {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        drag.startDivider(dividerId, it)
                                         fingerDown = true
                                         openMenu = menuKey
                                     },
-                                    onDrag = {
-                                        drag.move(it)
-                                        // Moving turns the hold into a drag: the menu goes away.
-                                        if (drag.moved && openMenu == menuKey) openMenu = null
-                                        updateDividerPreview()
-                                    },
-                                    onRelease = {
-                                        fingerDown = false
-                                        val above = dividerAbove
-                                        dividerAbove = null
-                                        if (drag.finishDivider() != null && above != null) {
-                                            commitSections(sections.main.withDividerAt(dividerId, above))
-                                        }
-                                    },
-                                    onCancel = {
-                                        fingerDown = false
-                                        drag.cancel()
-                                        dividerAbove = null
-                                        if (openMenu == menuKey) openMenu = null
-                                    },
+                                    onEnd = { fingerDown = false },
                                 ),
-                                // Dragged, or an app hovering over it to start a new section here.
-                                active = (isDragged && drag.moved) || drag.hovered == DropTarget.NewSection(dividerId),
+                                // An app hovering over it to start a new section here.
+                                active = drag.hovered == DropTarget.NewSection(dividerId),
                                 modifier = Modifier
                                     .animateItem()
                                     .dropTarget(drag, DropTarget.NewSection(dividerId))

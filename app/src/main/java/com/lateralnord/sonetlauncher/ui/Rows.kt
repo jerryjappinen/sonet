@@ -340,7 +340,7 @@ private fun SectionLine() {
 
 /**
  * The empty space between sections of the main list, with its long-press [menu]. It's blank
- * unless [active] (being dragged, or an app held over it to start a section here); then an
+ * unless [active] (an app held over it to start a section here); then an
  * accent line shows where it will go.
  */
 @Composable

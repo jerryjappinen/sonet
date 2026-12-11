@@ -38,16 +38,13 @@ sealed interface DropTarget {
 }
 
 /**
- * Drag-and-drop state for the main list: either an app or a divider is being dragged.
+ * Drag-and-drop state for the main list, while an app is being dragged.
  * Rows register their on-screen bounds with [dropTarget]; while an app is dragged,
  * [hovered] is the target under the finger.
  */
 @Stable
 class DragState(private val moveThresholdPx: Float) {
     var dragging by mutableStateOf<AppEntry?>(null)
-        private set
-    /** Id of the divider being dragged. */
-    var draggingDivider by mutableStateOf<String?>(null)
         private set
     /** Finger position in root (screen) coordinates. */
     var pointer by mutableStateOf(Offset.Zero)
@@ -77,13 +74,6 @@ class DragState(private val moveThresholdPx: Float) {
         dragging = app
         ownSection = section
         targetSection = section
-        start = position
-        pointer = position
-    }
-
-    fun startDivider(id: String, position: Offset) {
-        cancel()
-        draggingDivider = id
         start = position
         pointer = position
     }
@@ -131,16 +121,8 @@ class DragState(private val moveThresholdPx: Float) {
         return result
     }
 
-    /** Ends a divider drag and returns the divider id, or null if it wasn't really dragged. */
-    fun finishDivider(): String? {
-        val result = draggingDivider?.takeIf { moved }
-        cancel()
-        return result
-    }
-
     fun cancel() {
         dragging = null
-        draggingDivider = null
         ownSection = null
         targetSection = null
         moved = false
