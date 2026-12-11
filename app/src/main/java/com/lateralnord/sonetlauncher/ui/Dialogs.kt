@@ -1,8 +1,14 @@
 package com.lateralnord.sonetlauncher.ui
 
+import android.appwidget.AppWidgetProviderInfo
+import com.lateralnord.sonetlauncher.system.WidgetHost
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -15,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
@@ -39,7 +46,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -73,7 +80,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.Switch
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -212,10 +218,11 @@ fun GroupNameDialog(
 }
 
 /**
- * Launcher preferences, from the home screen's long-press menu: a bottom sheet only as tall as
- * its contents, with no dimming behind it, so each choice shows on the home screen right away.
- * Choices apply (and are saved) as soon as they're picked. Swiping the sheet down, tapping the
- * home screen above it, or Back closes it.
+ * The home screen's sheet, from a long press on empty space: widgets to add, then the launcher
+ * preferences. A bottom sheet only as tall as its contents, with no dimming behind it, so each
+ * choice shows on the home screen right away. Choices apply (and are saved) as soon as they're
+ * picked. Picking a widget, or Hidden apps, slides the sheet away first. Swiping the sheet
+ * down, tapping the home screen above it, or Back closes it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -234,12 +241,24 @@ fun LauncherPreferencesSheet(
     // Open the system's own settings for these.
     onChangeWallpaper: () -> Unit,
     onChangeFontSize: () -> Unit,
+    widgetHost: WidgetHost,
+    onPickWidget: (AppWidgetProviderInfo) -> Unit,
+    // Null when no apps are hidden: then there's no Hidden apps pill.
+    onShowHiddenApps: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    // Slides the sheet away, then does [then] (which closes it for good).
+    fun closeThen(then: () -> Unit) {
+        scope.launch { sheetState.hide() }.invokeOnCompletion { then() }
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = sheetState,
         scrimColor = Color.Transparent,
+        // No handle line: the sheet can still be dragged down anywhere to close it.
+        dragHandle = null,
     ) {
         // The sheet has a window of its own, which shows the status bar unless told otherwise:
         // follow the "Status bar" setting here too, so the change shows while the sheet is open.
@@ -258,48 +277,82 @@ fun LauncherPreferencesSheet(
             if (hideStatusBar) controller.hide(WindowInsetsCompat.Type.statusBars())
             else controller.show(WindowInsetsCompat.Type.statusBars())
         }
-        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
-            // App list style: one button per style, side by side, each showing its layout.
-            Row(
-                Modifier.selectableGroup().padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                AppListStyle.entries.forEach { style ->
-                    StyleButton(
-                        icon = style.icon,
-                        label = stringResource(style.label),
-                        selected = style == appListStyle,
-                        onClick = { onAppListStyleChange(style) },
-                        modifier = Modifier.weight(1f),
+        // Scrolls if it doesn't fit: in landscape, or with large text.
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            // Widgets first, in rows that scroll sideways to the sheet's edges, set apart from the
+            // preferences below.
+            Spacer(Modifier.height(SheetTopGap))
+            WidgetShelf(
+                host = widgetHost,
+                onPick = { info -> closeThen { onPickWidget(info) } },
+                contentPadding = PaddingValues(horizontal = SheetMargin - WidgetShelfInset),
+            )
+            Spacer(Modifier.height(WidgetsGap))
+            Column(Modifier.padding(start = SheetMargin, end = SheetMargin, bottom = 24.dp)) {
+                // App list style: one round button per style, side by side and centred, each
+                // showing its layout. The pills below are as far from them as they are apart.
+                Row(
+                    Modifier.fillMaxWidth().selectableGroup().padding(vertical = OptionGap),
+                    horizontalArrangement = Arrangement.spacedBy(OptionGap, Alignment.CenterHorizontally),
+                ) {
+                    AppListStyle.entries.forEach { style ->
+                        StyleButton(
+                            icon = style.icon,
+                            label = stringResource(style.label),
+                            selected = style == appListStyle,
+                            onClick = { onAppListStyleChange(style) },
+                        )
+                    }
+                }
+                // On/off settings and shortcuts side by side and centred, wrapping onto more lines
+                // if they don't fit.
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(PillGap, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(OptionGap),
+                ) {
+                    // On (the default) shows the status bar; saved the other way round, as "hide".
+                    PillToggle(
+                        label = stringResource(R.string.status_bar),
+                        checked = !hideStatusBar,
+                        onCheckedChange = { onHideStatusBarChange(!it) },
                     )
+                    PillToggle(
+                        label = stringResource(R.string.strong_overlay),
+                        checked = strongOverlay,
+                        onCheckedChange = onStrongOverlayChange,
+                    )
+                    AnimatedVisibility(visible = appListStyle.showsIcons) {
+                        PillToggle(
+                            label = stringResource(R.string.colored_icons),
+                            checked = coloredIcons,
+                            onCheckedChange = onColoredIconsChange,
+                        )
+                    }
+                    // Elsewhere: the hidden apps, and the system settings that change how the home
+                    // screen looks. Pills like the settings (never "on").
+                    onShowHiddenApps?.let { show ->
+                        PillButton(stringResource(R.string.hidden_apps)) { closeThen(show) }
+                    }
+                    PillButton(stringResource(R.string.change_wallpaper), onChangeWallpaper)
+                    PillButton(stringResource(R.string.change_font_size), onChangeFontSize)
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            // On (the default) shows the status bar; saved the other way round, as "hide".
-            SwitchRow(
-                label = stringResource(R.string.status_bar),
-                checked = !hideStatusBar,
-                onCheckedChange = { onHideStatusBarChange(!it) },
-            )
-            SwitchRow(
-                label = stringResource(R.string.strong_overlay),
-                checked = strongOverlay,
-                onCheckedChange = onStrongOverlayChange,
-            )
-            AnimatedVisibility(visible = appListStyle.showsIcons) {
-                SwitchRow(
-                    label = stringResource(R.string.colored_icons),
-                    checked = coloredIcons,
-                    onCheckedChange = onColoredIconsChange,
-                )
-            }
-            // Shortcuts to the system settings that change how the home screen looks.
-            Spacer(Modifier.height(16.dp))
-            LinkRow(stringResource(R.string.change_wallpaper), onChangeWallpaper)
-            LinkRow(stringResource(R.string.change_font_size), onChangeFontSize)
         }
     }
 }
+
+private val SheetMargin = 24.dp
+// Each widget's preview has this much space round it in its cell: the shelf starts this much
+// further out, so the previews themselves line up with the rest of the sheet.
+private val WidgetShelfInset = 8.dp
+// Above the widgets (where the drag handle used to be), and between them and the preferences.
+private val SheetTopGap = 16.dp
+private val WidgetsGap = 24.dp
+/** Space between the sheet's option buttons and pills, side by side and from row to row. */
+private val OptionGap = 8.dp
+/** Space between pills side by side: a little tighter, as they're smaller. */
+private val PillGap = 6.dp
 
 private val AppListStyle.icon: Int
     get() = when (this) {
@@ -309,18 +362,18 @@ private val AppListStyle.icon: Int
     }
 
 /**
- * One choice of several, as a button with an icon (and [label] for screen readers): filled in
- * the accent colour when [selected] (like a switch that's on), plain otherwise.
+ * One choice of several, as a round button with an icon (and [label] for screen readers): filled in
+ * the accent colour when [selected] (like a [PillToggle] that's on), plain otherwise.
  */
 @Composable
-private fun StyleButton(icon: Int, label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun StyleButton(icon: Int, label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val container by animateColorAsState(if (selected) colors.primary else colors.surfaceContainerHighest, label = "styleButton")
     val content by animateColorAsState(if (selected) colors.onPrimary else colors.onSurfaceVariant, label = "styleButtonIcon")
     Box(
         modifier
-            .height(56.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .size(56.dp)
+            .clip(CircleShape)
             .background(container)
             .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
             .semantics { contentDescription = label },
@@ -337,33 +390,43 @@ private val AppListStyle.label: Int
         AppListStyle.Centered -> R.string.app_list_style_centered
     }
 
-/** A label that opens something elsewhere (a system settings screen); the whole row is the touch target. */
+/**
+ * An on/off setting as a pill with its [label]: in the accent colour when on and
+ * plain when off, like the [StyleButton]s. Tapping anywhere on it flips it.
+ */
 @Composable
-private fun LinkRow(label: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clickable(role = Role.Button, onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge)
-    }
-}
+private fun PillToggle(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) = Pill(
+    label = label,
+    on = checked,
+    interaction = Modifier.toggleable(value = checked, onValueChange = onCheckedChange, role = Role.Switch),
+)
 
-/** A label with a switch at the end; the whole row is the touch target. */
+/** Opens something elsewhere (a system settings screen): a pill that's always "off". */
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Row(
+private fun PillButton(label: String, onClick: () -> Unit) = Pill(
+    label = label,
+    on = false,
+    interaction = Modifier.clickable(role = Role.Button, onClick = onClick),
+)
+
+/**
+ * A pill with its [label]: in the accent colour when [on], plain otherwise. [interaction]
+ * (its tap handling) goes inside the pill's shape, so the ripple is clipped to it.
+ */
+@Composable
+private fun Pill(label: String, on: Boolean, interaction: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val container by animateColorAsState(if (on) colors.primary else colors.surfaceContainerHighest, label = "pill")
+    val content by animateColorAsState(if (on) colors.onPrimary else colors.onSurfaceVariant, label = "pillLabel")
+    Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .toggleable(value = checked, onValueChange = onCheckedChange, role = Role.Switch),
-        verticalAlignment = Alignment.CenterVertically,
+            .heightIn(min = 36.dp)
+            .clip(CircleShape)
+            .background(container)
+            .then(interaction)
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Spacer(Modifier.width(16.dp))
-        // The row handles the toggle, so the switch itself doesn't need to.
-        Switch(checked = checked, onCheckedChange = null)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = content, maxLines = 1)
     }
 }

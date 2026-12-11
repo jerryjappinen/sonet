@@ -39,11 +39,9 @@ object DefaultApps {
         "com.google.android.apps.docs.editors.slides", // Slides
     )
 
-    /** Wallet apps for the floating button, in order of preference. */
-    const val GOOGLE_WALLET = "com.google.android.apps.walletnfcrel"
-
+    /** Wallet apps the round buttons start with (see ButtonSlotsStore), in order of preference. */
     val WALLET_PACKAGES = listOf(
-        GOOGLE_WALLET,
+        "com.google.android.apps.walletnfcrel", // Google Wallet
         "com.samsung.android.spay",             // Samsung Wallet
     )
 }

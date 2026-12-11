@@ -1,6 +1,7 @@
 package com.lateralnord.sonetlauncher.data
 
 import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -43,19 +44,20 @@ class AppRepository(
     private val pm = context.packageManager
 
     /**
-     * Icons already drawn, by app and by the size and light/dark mode they were drawn for, so a
+     * Icons already drawn, by app and by the size and light/dark mode (and, for coloured icons,
+     * the system icon shape: see [IconRenderer.shapeKey]) they were drawn for, so a
      * reload only draws the icons of apps that changed. An app's entries are dropped when its
      * package changes (see [changes]).
      */
     private val iconCache = ConcurrentHashMap<IconKey, ImageBitmap>()
 
-    private data class IconKey(val component: ComponentName, val px: Int, val uiMode: Int, val colored: Boolean = false)
+    private data class IconKey(val component: ComponentName, val px: Int, val uiMode: Int, val shape: Int? = null)
 
     private fun forgetIcons(packageName: String) {
         iconCache.keys.removeAll { it.component.packageName == packageName }
     }
 
-    /** Emits once immediately, then whenever installed apps or the locale change. */
+    /** Emits once immediately, then whenever installed apps, the locale or the icon shape change. */
     fun changes(): Flow<Unit> = callbackFlow {
         val callback = object : LauncherApps.Callback() {
             // Only this user's apps are shown; other profiles' changes don't matter.
@@ -77,6 +79,17 @@ class AppRepository(
         val localeReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) { trySend(Unit) }
         }
+        // A new icon shape (from the device's settings) arrives as a configuration change.
+        var shape = IconRenderer.shapeKey()
+        val shapeWatcher = object : ComponentCallbacks {
+            override fun onConfigurationChanged(newConfig: Configuration) {
+                val now = IconRenderer.shapeKey()
+                if (now != shape) { shape = now; trySend(Unit) }
+            }
+            @Deprecated("Deprecated in Java")
+            override fun onLowMemory() = Unit
+        }
+        context.registerComponentCallbacks(shapeWatcher)
         launcherApps.registerCallback(callback, Handler(Looper.getMainLooper()))
         ContextCompat.registerReceiver(
             context, localeReceiver, IntentFilter(Intent.ACTION_LOCALE_CHANGED),
@@ -86,6 +99,7 @@ class AppRepository(
         awaitClose {
             launcherApps.unregisterCallback(callback)
             context.unregisterReceiver(localeReceiver)
+            context.unregisterComponentCallbacks(shapeWatcher)
         }
     }
 
@@ -101,12 +115,13 @@ class AppRepository(
         val iconPx = (ICON_SIZE_DP * density.density).roundToInt()
         val uiMode = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         val essentials = essentialPackages()
+        val shape = if (coloredIcons) IconRenderer.shapeKey() else null
         val collator = Collator.getInstance().apply { strength = Collator.PRIMARY }
 
         val apps = launcherApps.getActivityList(null, user)
             .filter { it.componentName.packageName != context.packageName }
             .mapNotNull { info ->
-                runCatching { entryFor(info, user, iconPx, density.densityDpi, uiMode, essentials, coloredIcons) }
+                runCatching { entryFor(info, user, iconPx, density.densityDpi, uiMode, essentials, shape) }
                     .onFailure { Log.w(TAG, "Skipped ${info.componentName}", it) }
                     .getOrNull()
             }
@@ -116,17 +131,11 @@ class AppRepository(
         val walletPackage = DefaultApps.WALLET_PACKAGES.firstOrNull { it in installed }
         val cameraPackage = resolvePackage(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
             ?.takeIf { it in installed }
-        fun coloredIconOf(packageName: String?) = apps.firstOrNull { it.packageName == packageName }?.coloredIcon
         InstalledApps(
             apps = apps,
             buttons = ButtonApps(
                 cameraPackage = cameraPackage,
-                cameraColoredIcon = coloredIconOf(cameraPackage),
-                walletColoredIcon = coloredIconOf(walletPackage),
                 walletPackage = walletPackage,
-                // The button shows Google Wallet's own icon; other wallet apps get Sonet's.
-                walletIcon = apps.takeIf { walletPackage == DefaultApps.GOOGLE_WALLET }
-                    ?.firstOrNull { it.packageName == DefaultApps.GOOGLE_WALLET }?.icon,
             ),
         )
     }
@@ -138,7 +147,7 @@ class AppRepository(
         densityDpi: Int,
         uiMode: Int,
         essentials: Set<String>,
-        coloredIcons: Boolean,
+        shape: Int?,
     ): AppEntry {
         val flags = info.applicationInfo.flags
         val isSystem = flags and ApplicationInfo.FLAG_SYSTEM != 0
@@ -150,8 +159,9 @@ class AppRepository(
                 .getOrElse { createBitmap(iconPx, iconPx) }
                 .asImageBitmap()
         }
-        // Only drawn while "Coloured icons" is on; a failure leaves the glyph in its place.
-        val coloredIcon = if (!coloredIcons) null else iconCache.getOrPut(IconKey(info.componentName, iconPx, uiMode, colored = true)) {
+        // Only drawn while "Coloured icons" is on (a [shape] is given); a failure leaves the
+        // glyph in its place.
+        val coloredIcon = if (shape == null) null else iconCache.getOrPut(IconKey(info.componentName, iconPx, uiMode, shape)) {
             runCatching { IconRenderer.renderColored(info.getIcon(densityDpi), iconPx) }
                 .onFailure { Log.w(TAG, "Could not draw the coloured icon of ${info.componentName}", it) }
                 .getOrNull()

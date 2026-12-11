@@ -1,5 +1,21 @@
 package com.lateralnord.sonetlauncher.ui
 
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.res.stringResource
+import com.lateralnord.sonetlauncher.R
+import androidx.core.graphics.drawable.toDrawable
+import android.graphics.drawable.AdaptiveIconDrawable
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -147,6 +163,10 @@ private const val HighlightAlpha = 0.14f
 /**
  * One line in a list: [leading] icon, [title]. [gestures] goes *after* the
  * click handler so a long press can stop the tap from firing. [menu] is the long-press menu.
+ *
+ * For screen readers and other assistive tech, which can't use the custom gestures: [longClick]
+ * is the long press (opening the menu), [accessibilityActions] stand in for dragging, and
+ * [onClickLabel] and [stateDescription] describe the row. None of them shows on screen.
  */
 @Composable
 fun ListRow(
@@ -163,7 +183,12 @@ fun ListRow(
     dimmed: Boolean = false,
     pressed: Boolean = false,
     horizontalPadding: Dp = RowHorizontalPadding,
+    onClickLabel: String? = null,
+    longClick: (() -> Unit)? = null,
+    accessibilityActions: List<CustomAccessibilityAction> = emptyList(),
+    stateDescription: String? = null,
 ) {
+    val longClickLabel = stringResource(R.string.a11y_show_options)
     // Held (long-pressed, not yet dragged): shrinks and fades a little rather than lighting up.
     val pressScale by animateFloatAsState(if (pressed) PressedScale else 1f, tween(120), label = "pressScale")
     val pressAlpha by animateFloatAsState(if (pressed) PressedAlpha else 1f, tween(120), label = "pressAlpha")
@@ -181,7 +206,18 @@ fun ListRow(
                 .background(highlight)
                 // No ripple: it would stay lit for as long as a row is held. Holding shows the
                 // shrink-and-fade instead, and a tap launches straight away.
-                .clickable(interactionSource = null, indication = null, onClick = onClick)
+                .clickable(
+                    interactionSource = null,
+                    indication = null,
+                    onClickLabel = onClickLabel,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .semantics {
+                    longClick?.let { onLongClick(label = longClickLabel) { it(); true } }
+                    if (accessibilityActions.isNotEmpty()) customActions = accessibilityActions
+                    stateDescription?.let { this.stateDescription = it }
+                }
                 .then(gestures)
                 .padding(horizontal = sideMargin(horizontalPadding, listStyle) - 8.dp, vertical = 10.dp)
                 .graphicsLayer {
@@ -219,7 +255,7 @@ fun ListRow(
  */
 val LocalMenuFingerDown = compositionLocalOf { false }
 
-/** The long-press menu used throughout: rows, dividers and empty space. */
+/** The long-press menu used throughout: app, folder and widget rows. */
 @Composable
 fun LongPressMenu(
     expanded: Boolean,
@@ -337,36 +373,30 @@ private fun SectionLine() {
 }
 
 /**
- * The empty space between sections of the main list, with its long-press [menu]. It's blank
- * unless [active] (an app held over it to start a section here); then an
- * accent line shows where it will go.
+ * The empty space between sections of the main list ([gestures]: a long press opens the home
+ * screen's sheet). It's blank unless [active] (an app held over it to start a section here);
+ * then an accent line shows where it will go.
  */
 @Composable
 fun DividerRow(
     gestures: Modifier,
     active: Boolean,
-    menuOpen: Boolean,
-    onDismissMenu: () -> Unit,
-    menu: @Composable ColumnScope.() -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val press = rememberPressPosition()
     Box(
         modifier
             .fillMaxWidth()
             .height(DividerHeight)
-            .then(gestures)
-            .recordPress(press),
+            .then(gestures),
         contentAlignment = Alignment.Center,
     ) {
         if (active) SectionLine()
-        MenuAtPress(press, expanded = menuOpen, onDismiss = onDismissMenu, content = menu)
     }
 }
 
 @Composable
 fun AppIcon(app: AppEntry, size: Dp = IconSize) {
-    // With "Colored icons", the app's own colours, as they are.
+    // With "Colored icons", the whole icon as the system draws it, in the system's icon shape.
     val colored = app.coloredIcon?.takeIf { LocalColoredIcons.current }
     if (colored != null) {
         Image(bitmap = colored, contentDescription = null, modifier = Modifier.size(size))
@@ -420,6 +450,23 @@ fun DragGhost(app: AppEntry, pointer: () -> Offset, style: RowStyle, iconSize: D
  * it to its text colour, so it follows the wallpaper rather than the system dark mode.
  */
 val LocalSectionLineColor = compositionLocalOf { Color.Unspecified }
+
+/**
+ * The system's icon shape (the mask adaptive icons are cut to, which follows the device's icon
+ * shape setting where it has one), for things that should match the coloured icons.
+ */
+object SystemIconShape : Shape {
+    // Adaptive icon masks are paths in a 100 × 100 box.
+    private const val MASK_SIZE = 100f
+
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val mask = AdaptiveIconDrawable(0.toDrawable(), 0.toDrawable()).iconMask
+        val path = android.graphics.Path(mask).apply {
+            transform(android.graphics.Matrix().apply { setScale(size.width / MASK_SIZE, size.height / MASK_SIZE) })
+        }
+        return Outline.Generic(path.asComposePath())
+    }
+}
 
 /** Whether app icons show in their own colours ("Colored icons", with "Left with icons"). */
 val LocalColoredIcons = compositionLocalOf { false }

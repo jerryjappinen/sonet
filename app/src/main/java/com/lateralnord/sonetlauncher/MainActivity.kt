@@ -80,7 +80,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Adds a widget picked in the widget picker: gets an id for it, binds it (asking the user
+     * Adds a widget picked in the home screen's sheet: gets an id for it, binds it (asking the user
      * for permission the first time, if needed), runs its setup screen if it has one, then
      * places it in [slot] (see [WidgetSlot]).
      */
@@ -89,7 +89,7 @@ class MainActivity : ComponentActivity() {
         val id = viewModel.widgetHost.host.allocateAppWidgetId()
         pendingWidgetId = id
         pendingWidgetSlot = slot
-        // The widget's app may have been removed or disabled since the picker listed it.
+        // The widget's app may have been removed or disabled since the sheet listed it.
         runCatching {
             if (viewModel.widgetHost.manager.bindAppWidgetIdIfAllowed(id, info.profile, info.provider, null)) {
                 configureOrPlaceWidget()
