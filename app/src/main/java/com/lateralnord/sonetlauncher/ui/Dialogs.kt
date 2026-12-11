@@ -1,5 +1,9 @@
 package com.lateralnord.sonetlauncher.ui
 
+import android.appwidget.AppWidgetProviderInfo
+import com.lateralnord.sonetlauncher.system.WidgetHost
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -212,10 +216,11 @@ fun GroupNameDialog(
 }
 
 /**
- * Launcher preferences, from the home screen's long-press menu: a bottom sheet only as tall as
- * its contents, with no dimming behind it, so each choice shows on the home screen right away.
- * Choices apply (and are saved) as soon as they're picked. Swiping the sheet down, tapping the
- * home screen above it, or Back closes it.
+ * The home screen's sheet, from a long press on empty space: widgets to add, then the launcher
+ * preferences. A bottom sheet only as tall as its contents, with no dimming behind it, so each
+ * choice shows on the home screen right away. Choices apply (and are saved) as soon as they're
+ * picked. Picking a widget, or Hidden apps, slides the sheet away first. Swiping the sheet
+ * down, tapping the home screen above it, or Back closes it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -234,12 +239,24 @@ fun LauncherPreferencesSheet(
     // Open the system's own settings for these.
     onChangeWallpaper: () -> Unit,
     onChangeFontSize: () -> Unit,
+    widgetHost: WidgetHost,
+    onPickWidget: (AppWidgetProviderInfo) -> Unit,
+    // Null when no apps are hidden: then there's no Hidden apps pill.
+    onShowHiddenApps: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    // Slides the sheet away, then does [then] (which closes it for good).
+    fun closeThen(then: () -> Unit) {
+        scope.launch { sheetState.hide() }.invokeOnCompletion { then() }
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = sheetState,
         scrimColor = Color.Transparent,
+        // No handle line: the sheet can still be dragged down anywhere to close it.
+        dragHandle = null,
     ) {
         // The sheet has a window of its own, which shows the status bar unless told otherwise:
         // follow the "Status bar" setting here too, so the change shows while the sheet is open.
@@ -258,6 +275,15 @@ fun LauncherPreferencesSheet(
             if (hideStatusBar) controller.hide(WindowInsetsCompat.Type.statusBars())
             else controller.show(WindowInsetsCompat.Type.statusBars())
         }
+        // Widgets first, in rows that scroll sideways to the sheet's edges, set apart from the
+        // preferences below.
+        Spacer(Modifier.height(SheetTopGap))
+        WidgetShelf(
+            host = widgetHost,
+            onPick = { info -> closeThen { onPickWidget(info) } },
+            contentPadding = PaddingValues(horizontal = SheetMargin - WidgetShelfInset),
+        )
+        Spacer(Modifier.height(WidgetsGap))
         Column(Modifier.padding(start = SheetMargin, end = SheetMargin, bottom = 24.dp)) {
             // App list style: one round button per style, side by side and centred, each
             // showing its layout. The pills below are as far from them as they are apart.
@@ -299,8 +325,11 @@ fun LauncherPreferencesSheet(
                         onCheckedChange = onColoredIconsChange,
                     )
                 }
-                // Shortcuts to the system settings that change how the home screen looks:
-                // pills like the settings (never "on").
+                // Elsewhere: the hidden apps, and the system settings that change how the home
+                // screen looks. Pills like the settings (never "on").
+                onShowHiddenApps?.let { show ->
+                    PillButton(stringResource(R.string.hidden_apps)) { closeThen(show) }
+                }
                 PillButton(stringResource(R.string.change_wallpaper), onChangeWallpaper)
                 PillButton(stringResource(R.string.change_font_size), onChangeFontSize)
             }
@@ -309,6 +338,12 @@ fun LauncherPreferencesSheet(
 }
 
 private val SheetMargin = 24.dp
+// Each widget's preview has this much space round it in its cell: the shelf starts this much
+// further out, so the previews themselves line up with the rest of the sheet.
+private val WidgetShelfInset = 8.dp
+// Above the widgets (where the drag handle used to be), and between them and the preferences.
+private val SheetTopGap = 16.dp
+private val WidgetsGap = 24.dp
 /** Space between the sheet's option buttons and pills, side by side and from row to row. */
 private val OptionGap = 8.dp
 /** Space between pills side by side: a little tighter, as they're smaller. */
@@ -369,7 +404,10 @@ private fun PillButton(label: String, onClick: () -> Unit) = Pill(
     interaction = Modifier.clickable(role = Role.Button, onClick = onClick),
 )
 
-/** A pill with its [label]: in the accent colour when [on], plain otherwise. */
+/**
+ * A pill with its [label]: in the accent colour when [on], plain otherwise. [interaction]
+ * (its tap handling) goes inside the pill's shape, so the ripple is clipped to it.
+ */
 @Composable
 private fun Pill(label: String, on: Boolean, interaction: Modifier) {
     val colors = MaterialTheme.colorScheme

@@ -227,7 +227,7 @@ fun ListRow(
  */
 val LocalMenuFingerDown = compositionLocalOf { false }
 
-/** The long-press menu used throughout: rows, dividers and empty space. */
+/** The long-press menu used throughout: app, folder and widget rows. */
 @Composable
 fun LongPressMenu(
     expanded: Boolean,
@@ -345,30 +345,24 @@ private fun SectionLine() {
 }
 
 /**
- * The empty space between sections of the main list, with its long-press [menu]. It's blank
- * unless [active] (an app held over it to start a section here); then an
- * accent line shows where it will go.
+ * The empty space between sections of the main list ([gestures]: a long press opens the home
+ * screen's sheet). It's blank unless [active] (an app held over it to start a section here);
+ * then an accent line shows where it will go.
  */
 @Composable
 fun DividerRow(
     gestures: Modifier,
     active: Boolean,
-    menuOpen: Boolean,
-    onDismissMenu: () -> Unit,
-    menu: @Composable ColumnScope.() -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val press = rememberPressPosition()
     Box(
         modifier
             .fillMaxWidth()
             .height(DividerHeight)
-            .then(gestures)
-            .recordPress(press),
+            .then(gestures),
         contentAlignment = Alignment.Center,
     ) {
         if (active) SectionLine()
-        MenuAtPress(press, expanded = menuOpen, onDismiss = onDismissMenu, content = menu)
     }
 }
 

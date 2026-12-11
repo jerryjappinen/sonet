@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,7 +28,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,10 +40,6 @@ import android.os.Build
 import android.widget.RemoteViews
 import android.view.View
 import android.appwidget.AppWidgetHostView
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
@@ -496,15 +491,15 @@ private fun loadWidgetPreview(context: Context, host: WidgetHost, info: AppWidge
 
 /**
  * Every widget on the phone, grouped by app, shown as a preview of the widget itself, to pick
- * one to add: a bottom sheet that slides up over the home screen. Picking one slides it away
- * before [onPick] is called.
+ * one to add: two rows that scroll sideways, for the top of the preferences sheet.
+ * [contentPadding] lets the rows reach the sheet's edges while starting in line with the rest.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WidgetPickerSheet(
+fun WidgetShelf(
     host: WidgetHost,
     onPick: (AppWidgetProviderInfo) -> Unit,
-    onDismiss: () -> Unit,
+    contentPadding: PaddingValues,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val choices = remember {
@@ -516,32 +511,25 @@ fun WidgetPickerSheet(
             WidgetChoice(info = info, label = info.loadLabel(pm), appName = appName)
         }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, WidgetChoice::appName).thenBy(String.CASE_INSENSITIVE_ORDER, WidgetChoice::label))
     }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
-    // Just the previews: no title or buttons. Swiping it down, tapping above it, or Back closes it.
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        if (choices.isEmpty()) {
-            Text(stringResource(R.string.no_widgets), Modifier.padding(start = 24.dp, end = 24.dp, bottom = 32.dp))
-        } else {
-            // Two to a row on a phone; more fit side by side on wider screens.
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = MinPreviewCellWidth),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                items(choices, key = { it.info.provider.flattenToString() }) { choice ->
-                    WidgetPreviewItem(choice, host) {
-                        scope.launch { sheetState.hide() }.invokeOnCompletion { onPick(choice.info) }
-                    }
-                }
-            }
+    if (choices.isEmpty()) {
+        Text(stringResource(R.string.no_widgets), modifier.padding(contentPadding).padding(vertical = 16.dp))
+        return
+    }
+    LazyHorizontalGrid(
+        rows = GridCells.Fixed(2),
+        modifier = modifier.height(ShelfCellHeight * 2 + ShelfGap),
+        contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(ShelfGap),
+        horizontalArrangement = Arrangement.spacedBy(ShelfGap),
+    ) {
+        items(choices, key = { it.info.provider.flattenToString() }) { choice ->
+            WidgetPreviewItem(choice, host) { onPick(choice.info) }
         }
     }
 }
 
 /**
- * One widget in the picker: its preview, centred in a grid cell. Previews are laid out at the
+ * One widget in the shelf: its preview, centred in a cell. Previews are laid out at the
  * size the widget will have when added, then scaled down to fit the cell, so they look like
  * the real thing in miniature.
  */
@@ -557,8 +545,7 @@ private fun WidgetPreviewItem(choice: WidgetChoice, host: WidgetHost, onClick: (
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp - WidgetHorizontalPadding * 2
     BoxWithConstraints(
         Modifier
-            .fillMaxWidth()
-            .heightIn(min = MinPreviewCellHeight)
+            .size(ShelfCellWidth, ShelfCellHeight)
             .clip(RoundedCornerShape(corner + 8.dp))
             .clickable(onClick = onClick)
             // Read out as the widget's name, not as whatever the preview happens to show.
@@ -570,7 +557,7 @@ private fun WidgetPreviewItem(choice: WidgetChoice, host: WidgetHost, onClick: (
         val wanted = maxOf(with(density) { info.minWidth.toDp() }, CellWidth * info.targetCellWidth)
         val width = if (wanted > 0.dp) wanted.coerceAtMost(screenWidth) else screenWidth
         // Shrunk to fit the cell, never enlarged.
-        val scale = minOf(1f, maxWidth / width, MaxPreviewHeight / height)
+        val scale = minOf(1f, maxWidth / width, maxHeight / height)
         when (preview) {
             is WidgetPreview.Layout -> Box(Modifier.size(width * scale, height * scale), contentAlignment = Alignment.Center) {
                 Box(
@@ -600,7 +587,7 @@ private fun WidgetPreviewItem(choice: WidgetChoice, host: WidgetHost, onClick: (
                 preview.image,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.widthIn(max = minOf(width, maxWidth)).heightIn(max = MaxPreviewHeight),
+                modifier = Modifier.widthIn(max = minOf(width, maxWidth)).heightIn(max = maxHeight),
             )
             is WidgetPreview.Icon -> Box(Modifier.size(width * scale, height * scale), contentAlignment = Alignment.Center) {
                 preview.image?.let { Image(it, contentDescription = null, modifier = Modifier.size(48.dp)) }
@@ -611,7 +598,8 @@ private fun WidgetPreviewItem(choice: WidgetChoice, host: WidgetHost, onClick: (
 
 /** The width of one home screen cell, for widgets that size themselves in cells. */
 private val CellWidth = 80.dp
-private val MaxPreviewHeight = 200.dp
-// Narrow enough for two cells side by side on a phone.
-private val MinPreviewCellWidth = 150.dp
-private val MinPreviewCellHeight = 96.dp
+// One widget's cell in the shelf (its preview is scaled to fit inside, less 8dp padding).
+// Narrow enough that on a phone a third column peeks in, showing that the shelf scrolls.
+private val ShelfCellWidth = 152.dp
+private val ShelfCellHeight = 140.dp
+private val ShelfGap = 4.dp

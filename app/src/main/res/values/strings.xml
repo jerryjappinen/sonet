@@ -12,7 +12,6 @@
     <string name="ungroup">Ungroup</string>
     <string name="save">Save</string>
     <string name="cancel">Cancel</string>
-    <string name="preferences">Preferences</string>
     <string name="app_list_style_left_with_icons">Left with icons</string>
     <string name="app_list_style_left">Left</string>
     <string name="app_list_style_centered">Centered</string>
@@ -24,7 +23,6 @@
     <string name="hide_app">Hide app</string>
     <string name="unhide_app">Unhide app</string>
     <string name="hidden_apps">Hidden apps</string>
-    <string name="add_widget">Add widget</string>
     <string name="no_widgets">No widgets available</string>
     <string name="remove_widget">Remove widget</string>
 </resources>

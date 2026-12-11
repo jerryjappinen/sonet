@@ -225,7 +225,7 @@ fun LauncherScreen(
     coloredIcons: Boolean,
     widgets: List<PlacedWidget>,
     widgetHost: WidgetHost,
-    // Binds and places a widget picked in the widget picker; the activity runs that flow.
+    // Binds and places a widget picked in the home screen's sheet; the activity runs that flow.
     onAddWidget: (AppWidgetProviderInfo, slot: String) -> Unit,
     homePressed: Flow<Unit>,
     actions: LauncherActions,
@@ -252,11 +252,9 @@ fun LauncherScreen(
     var nameDialog by remember { mutableStateOf<NameDialog?>(null) }
     var screenHeight by remember { mutableIntStateOf(0) }
     var screenWidth by remember { mutableIntStateOf(0) }
-    // Where the long-press menu for empty space is open, if it is.
-    var emptySpaceMenuAt by remember { mutableStateOf<Offset?>(null) }
-    var showPreferences by rememberSaveable { mutableStateOf(false) }
-    // Open while picking a widget: where the widget will go (a WidgetSlot).
-    var widgetPickerSlot by rememberSaveable { mutableStateOf<String?>(null) }
+    // The home screen's sheet (widgets and preferences), from a long press on empty space or a
+    // divider; open while this is set: where a widget picked in it goes (a WidgetSlot).
+    var sheetWidgetSlot by rememberSaveable { mutableStateOf<String?>(null) }
     // The widget showing its resize frame, if any, and where that frame is on screen.
     var resizingWidget by remember { mutableStateOf<Int?>(null) }
     // Where each widget is on screen, for telling touches on its resize frame from touches elsewhere.
@@ -320,14 +318,12 @@ fun LauncherScreen(
         openFolder = null
         openMenu = null
         nameDialog = null
-        showPreferences = false
-        widgetPickerSlot = null
+        sheetWidgetSlot = null
         resizingWidget = null
         widgetDragId = null
         widgetDragMoved = false
         widgetDrop = null
         drag.cancel()
-        emptySpaceMenuAt = null
         scope.launch { listState.animateScrollToItem(0) }
     }
 
@@ -497,22 +493,13 @@ fun LauncherScreen(
                 }
         ) {
             WallpaperScrim(scrim, centered = appListStyle == AppListStyle.Centered, Modifier.matchParentSize())
-            // Where a widget added from a long press on empty space at [y] goes: at the bottom if
+            // Where a widget added after a long press on empty space at [y] goes: at the bottom if
             // that's below the last app or folder, otherwise at the top. If the end of the apps is
             // scrolled out of view, whether the list's end is on screen tells which side it's on.
             fun emptySpaceWidgetSlot(y: Float): String {
                 val contentEnd = itemBounds[WidgetBoundsKeys.CONTENT_END]?.top
                 val below = if (contentEnd != null) y >= contentEnd else itemBounds[WidgetBoundsKeys.LIST_END] != null
                 return if (below) WidgetSlot.BOTTOM else WidgetSlot.TOP
-            }
-            // The home screen menu, from a long press on empty space or between sections: the
-            // same either way, except where a new widget goes ([widgetSlot]).
-            val homeMenu: @Composable ColumnScope.(widgetSlot: String, close: () -> Unit) -> Unit = { widgetSlot, close ->
-                MenuItem(R.string.add_widget) { close(); widgetPickerSlot = widgetSlot }
-                MenuItem(R.string.preferences) { close(); showPreferences = true }
-                MenuItem(R.string.hidden_apps, enabled = sections.hidden.isNotEmpty()) {
-                    close(); folderAnchorY = null; openFolder = HIDDEN_APPS
-                }
             }
             // The home screen's list (apps and widgets) and each round button shrink and fade
             // away on their own while a folder is open, and are hidden from screen readers.
@@ -528,7 +515,7 @@ fun LauncherScreen(
                         onLongPress = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             fingerDown = true
-                            emptySpaceMenuAt = it
+                            sheetWidgetSlot = emptySpaceWidgetSlot(it.y)
                         },
                         onEnd = { fingerDown = false },
                     ),
@@ -605,7 +592,7 @@ fun LauncherScreen(
                                     if (widgetDragId == widget.id) draggedWidgetTop = it.top
                                 },
                             // Only the widget counts as occupied: beside a narrow widget is empty
-                            // space, where a long press opens the home screen menu.
+                            // space, where a long press opens the home screen's sheet.
                             widgetModifier = Modifier.occupies(occupied, occupiedKey),
                         )
                     }
@@ -637,16 +624,16 @@ fun LauncherScreen(
                         val dividerId: String = section.dividerId
                         widgetItems(WidgetSlot.beforeDivider(dividerId))
                         item(key = "divider:$dividerId") {
-                            val menuKey = "divider:$dividerId"
                             // Not draggable (sections are in alphabetical order, so moving the
-                            // gap would only confuse): a long press shows the home screen menu.
+                            // gap would only confuse): a long press opens the home screen's
+                            // sheet, where a widget picked goes right here, between the sections.
                             DividerRow(
                                 gestures = Modifier.longPress(
                                     key = dividerId,
                                     onLongPress = {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         fingerDown = true
-                                        openMenu = menuKey
+                                        sheetWidgetSlot = WidgetSlot.beforeDivider(dividerId)
                                     },
                                     onEnd = { fingerDown = false },
                                 ),
@@ -656,11 +643,7 @@ fun LauncherScreen(
                                     .animateItem()
                                     .dropTarget(drag, DropTarget.NewSection(dividerId))
                                     .tracked(itemBounds, WidgetBoundsKeys.divider(dividerId))
-                                    .occupies(occupied, menuKey),
-                                menuOpen = openMenu == menuKey,
-                                onDismissMenu = { openMenu = null },
-                                // A new widget goes right here, between the two sections.
-                                menu = { homeMenu(WidgetSlot.beforeDivider(dividerId)) { openMenu = null } },
+                                    .occupies(occupied, "divider:$dividerId"),
                             )
                         }
                     }
@@ -851,16 +834,6 @@ fun LauncherScreen(
                 }
             }
 
-            // Long press on empty space: the home screen menu, where the finger is. A new widget
-            // goes at the bottom if the press was below the apps, otherwise at the top.
-            emptySpaceMenuAt?.let { at ->
-                Box(Modifier.offset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }) {
-                    LongPressMenu(expanded = true, onDismiss = { emptySpaceMenuAt = null }) {
-                        homeMenu(emptySpaceWidgetSlot(at.y)) { emptySpaceMenuAt = null }
-                    }
-                }
-            }
-
             // Drawn in this window (not as a dialog), so an app can be dragged out of it
             // straight into the list.
             FolderPopupHost(
@@ -895,15 +868,7 @@ fun LauncherScreen(
         }
     }
 
-    widgetPickerSlot?.let { slot ->
-        WidgetPickerSheet(
-            host = widgetHost,
-            onPick = { widgetPickerSlot = null; onAddWidget(it, slot) },
-            onDismiss = { widgetPickerSlot = null },
-        )
-    }
-
-    if (showPreferences) {
+    sheetWidgetSlot?.let { slot ->
         LauncherPreferencesSheet(
             appListStyle = appListStyle,
             onAppListStyleChange = actions::setAppListStyle,
@@ -916,7 +881,12 @@ fun LauncherScreen(
             darkStatusBarIcons = contrast.darkText,
             onChangeWallpaper = { openWallpaperSettings(context) },
             onChangeFontSize = { openFontSizeSettings(context) },
-            onDismiss = { showPreferences = false },
+            widgetHost = widgetHost,
+            onPickWidget = { sheetWidgetSlot = null; onAddWidget(it, slot) },
+            onShowHiddenApps = if (sections.hidden.isEmpty()) null else {
+                { sheetWidgetSlot = null; folderAnchorY = null; openFolder = HIDDEN_APPS }
+            },
+            onDismiss = { sheetWidgetSlot = null },
         )
     }
 
