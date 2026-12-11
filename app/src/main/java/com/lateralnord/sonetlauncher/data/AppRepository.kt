@@ -251,17 +251,6 @@ class AppRepository(
     }
 
     /**
-     * Switches all work apps on or off. Switching them on, Android may first ask for the work
-     * profile's screen lock. Returns false if Android refused: only the default home app may.
-     */
-    suspend fun setWorkAppsOn(on: Boolean): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
-            profiles().filter { it.kind == ProfileKind.Work && it.paused == on }
-                .forEach { userManager.requestQuietModeEnabled(!on, it.user) }
-        }.onFailure { Log.w(TAG, "Could not switch work apps", it) }.isSuccess
-    }
-
-    /**
      * The phone, messaging and contacts apps (Phone, Messages and Contacts on a Pixel), found
      * by what they do rather than by name, so other phone makers' own apps count too.
      */

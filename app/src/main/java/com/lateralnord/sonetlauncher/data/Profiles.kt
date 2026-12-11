@@ -20,7 +20,7 @@ data class Profile(
     val user: UserHandle,
     val serial: Long,
     val kind: ProfileKind,
-    /** The whole profile is switched off ("Work apps" off): its apps can't run. */
+    /** The whole profile is switched off (work apps paused in Quick Settings): its apps can't run. */
     val paused: Boolean,
 )
 

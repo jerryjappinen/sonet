@@ -3,8 +3,6 @@
     <string name="more">More</string>
     <!-- Name of the folder work apps start in. -->
     <string name="work">Work</string>
-    <string name="work_apps">Work apps</string>
-    <string name="could_not_switch_work_apps">Couldn\'t switch work apps on or off</string>
     <string name="app_info">App info</string>
     <string name="uninstall">Uninstall</string>
     <string name="could_not_open_app">Couldn\'t open %1$s</string>

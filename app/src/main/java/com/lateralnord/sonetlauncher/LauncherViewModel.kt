@@ -1,7 +1,6 @@
 package com.lateralnord.sonetlauncher
 
 import android.app.Application
-import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lateralnord.sonetlauncher.R
@@ -209,14 +208,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
 
         profileApps.addPlaced((work + clones).map { it.key }.filter { it !in placed })
-    }
-
-    override fun setWorkAppsOn(on: Boolean) {
-        viewModelScope.launch {
-            if (!repository.setWorkAppsOn(on)) {
-                Toast.makeText(getApplication(), R.string.could_not_switch_work_apps, Toast.LENGTH_SHORT).show()
-            }
-        }
     }
 
     override fun createGroup(name: String, apps: List<AppEntry>) {

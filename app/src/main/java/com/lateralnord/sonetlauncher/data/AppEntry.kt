@@ -83,8 +83,6 @@ data class AppSections(
     val hidden: List<AppEntry> = emptyList(),
     /** Apps on the round buttons, from the bottom up (see [ButtonSlotsStore]). */
     val buttons: List<AppEntry> = emptyList(),
-    /** Whether work apps are switched on; null if there's no work profile. */
-    val workAppsOn: Boolean? = null,
 ) {
     val mainApps: List<AppEntry> get() = main.flatMap { it.apps }
 
@@ -140,9 +138,5 @@ fun partitionApps(
     val mainSections = (listOf(null) + dividers.indices).mapNotNull { i ->
         bySection[i]?.let { MainSection(i?.let { dividers[it].id }, it) }
     }
-    val work = installed.profiles.filter { it.kind == ProfileKind.Work }
-    return AppSections(
-        main = mainSections, groups = sections, hidden = hidden, buttons = buttons,
-        workAppsOn = if (work.isEmpty()) null else work.any { !it.paused },
-    )
+    return AppSections(main = mainSections, groups = sections, hidden = hidden, buttons = buttons)
 }

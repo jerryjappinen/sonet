@@ -205,8 +205,6 @@ interface LauncherActions {
     fun setStrongOverlay(strong: Boolean)
     fun setHideStatusBar(hide: Boolean)
     fun setColoredIcons(colored: Boolean)
-    /** Switches all work apps on or off (the whole work profile). */
-    fun setWorkAppsOn(on: Boolean)
     /** Puts [app] on the round button in [slot] (0 is the bottom); see withAppInSlot. */
     fun placeInSlot(app: AppEntry, slot: Int)
     /** Takes [app] off its round button, back to where it was in the list. */
@@ -990,8 +988,6 @@ fun LauncherScreen(
             onHideStatusBarChange = actions::setHideStatusBar,
             coloredIcons = coloredIcons,
             onColoredIconsChange = actions::setColoredIcons,
-            workAppsOn = sections.workAppsOn,
-            onWorkAppsOnChange = actions::setWorkAppsOn,
             onChangeWallpaper = { openWallpaperSettings(context) },
             onChangeFontSize = { openFontSizeSettings(context) },
             widgetHost = widgetHost,
