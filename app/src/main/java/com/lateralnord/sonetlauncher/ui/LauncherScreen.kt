@@ -593,8 +593,9 @@ fun LauncherScreen(
                             menuOpen = openMenu == menuKey,
                             onDismissMenu = { openMenu = null },
                             menu = {
-                                MenuItem(R.string.hide_app) { openMenu = null; actions.setHidden(app, true) }
-                                AppInfoAndUninstall(app) { openMenu = null }
+                                AppMenuItems(app, closeMenu = { openMenu = null }) {
+                                    MenuItem(R.string.hide_app) { openMenu = null; actions.setHidden(app, true) }
+                                }
                             },
                             leading = { AppIcon(app) },
                             // Highlighted when another app hovers over it; held, it shrinks and fades a little.
@@ -893,12 +894,13 @@ private fun FolderPopupHost(
                 menuOpen = openMenu == app.key,
                 onDismissMenu = { openMenu = null },
                 menu = {
-                    if (isHidden) {
-                        MenuItem(R.string.unhide_app) { openMenu = null; actions.setHidden(app, false) }
-                    } else {
-                        MenuItem(R.string.hide_app) { openMenu = null; actions.setHidden(app, true) }
+                    AppMenuItems(app, closeMenu = { openMenu = null }) {
+                        if (isHidden) {
+                            MenuItem(R.string.unhide_app) { openMenu = null; actions.setHidden(app, false) }
+                        } else {
+                            MenuItem(R.string.hide_app) { openMenu = null; actions.setHidden(app, true) }
+                        }
                     }
-                    AppInfoAndUninstall(app) { openMenu = null }
                 },
                 leading = { AppIcon(app) },
                 // Like the main list: shrinks and fades a little while held, fades more once dragged.
@@ -927,10 +929,12 @@ private fun MenuItem(label: Int, enabled: Boolean = true, onClick: () -> Unit) {
     )
 }
 
+/** An app's long-press menu: App info, then [hideItem] (hide or unhide), then Uninstall. */
 @Composable
-private fun AppInfoAndUninstall(app: AppEntry, closeMenu: () -> Unit) {
+private fun AppMenuItems(app: AppEntry, closeMenu: () -> Unit, hideItem: @Composable () -> Unit) {
     val context = LocalContext.current
     MenuItem(R.string.app_info) { closeMenu(); openAppInfo(context, app) }
+    hideItem()
     if (app.canUninstall) {
         MenuItem(R.string.uninstall) { closeMenu(); uninstallApp(context, app) }
     }
