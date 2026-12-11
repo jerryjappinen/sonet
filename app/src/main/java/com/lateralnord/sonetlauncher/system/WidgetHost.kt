@@ -5,7 +5,10 @@ import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherApps
 import android.os.SystemClock
+import android.os.UserManager
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import kotlin.math.hypot
@@ -15,12 +18,37 @@ import kotlin.math.hypot
  * that show them. Widget views are [WidgetView]s, which add a long press on top of whatever
  * the widget itself does with touches.
  */
-class WidgetHost(context: Context) {
+class WidgetHost(
+    private val context: Context,
+    /** Told of each widget that's gone for good, as its app was uninstalled. */
+    private val onRemoved: (id: Int) -> Unit = {},
+) {
     val manager: AppWidgetManager = AppWidgetManager.getInstance(context)
 
     val host: AppWidgetHost = object : AppWidgetHost(context.applicationContext, HOST_ID) {
         override fun onCreateView(context: Context, appWidgetId: Int, appWidget: AppWidgetProviderInfo?): AppWidgetHostView =
             WidgetView(context)
+
+        override fun onAppWidgetRemoved(appWidgetId: Int) = onRemoved(appWidgetId)
+    }
+
+    /**
+     * Every widget that can be added, of personal and work apps, with the app it belongs to
+     * (null if that can't be read). Android itself leaves out work
+     * apps' widgets unless the employer allows them on the home screen; those of apps the
+     * employer suspended, or of a work profile that's switched off, are left out here.
+     */
+    fun availableWidgets(): List<Pair<AppWidgetProviderInfo, ApplicationInfo?>> {
+        val users = context.getSystemService(UserManager::class.java)
+        val launcherApps = context.getSystemService(LauncherApps::class.java)
+        return launcherApps.profiles.flatMap { user ->
+            // A profile can go away at any moment; then it has no widgets.
+            runCatching {
+                if (users.isQuietModeEnabled(user)) emptyList() else manager.getInstalledProvidersForProfile(user)
+            }.getOrDefault(emptyList())
+        }.map { info ->
+            info to runCatching { launcherApps.getApplicationInfo(info.provider.packageName, 0, info.profile) }.getOrNull()
+        }.filterNot { (_, app) -> app != null && app.flags and ApplicationInfo.FLAG_SUSPENDED != 0 }
     }
 
     /** The widget's details, or null if its app is gone. */

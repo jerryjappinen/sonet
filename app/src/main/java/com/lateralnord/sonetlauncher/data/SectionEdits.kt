@@ -1,13 +1,5 @@
 package com.lateralnord.sonetlauncher.data
 
-import java.text.Collator
-
-/** Same order the app list is loaded in (see [AppRepository.loadApps]). */
-private val labelOrder: Comparator<AppEntry> = run {
-    val collator = Collator.getInstance().apply { strength = Collator.PRIMARY }
-    Comparator { a, b -> collator.compare(a.label, b.label) }
-}
-
 /**
  * The main-list sections with [app] moved into the section below [dividerId] (null: the
  * first section), in alphabetical place. A section left empty disappears with its divider.
@@ -16,7 +8,7 @@ fun List<MainSection>.withAppIn(app: AppEntry, dividerId: String?): List<MainSec
     if (none { it.dividerId == dividerId }) return this
     return map { section ->
         val others = section.apps.filterNot { it.key == app.key }
-        val apps = if (section.dividerId == dividerId) (others + app).sortedWith(labelOrder) else others
+        val apps = if (section.dividerId == dividerId) (others + app).sortedWith(appOrder()) else others
         section.copy(apps = apps)
     }.filter { it.apps.isNotEmpty() }
 }
@@ -48,3 +40,12 @@ fun List<MainSection>.withNewFirstSection(app: AppEntry, newId: String): List<Ma
     val below = if (first.dividerId == null) listOf(first.copy(dividerId = newId)) + rest.drop(1) else rest
     return listOf(MainSection(null, listOf(app))) + below
 }
+
+/**
+ * The layout with [key] in the same section as [other]. If no section claims [other], it's in
+ * the default section, and so is [key] already.
+ */
+fun SectionLayout.withNextTo(key: String, other: String): SectionLayout = copy(
+    top = if (other in top) top - key + key else top,
+    dividers = dividers.map { if (other in it.members) it.copy(members = it.members - key + key) else it },
+)

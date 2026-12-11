@@ -1,6 +1,8 @@
 <resources>
     <string name="app_name">Sonet</string>
     <string name="more">More</string>
+    <!-- Name of the folder work apps start in. -->
+    <string name="work">Work</string>
     <string name="app_info">App info</string>
     <string name="uninstall">Uninstall</string>
     <string name="could_not_open_app">Couldn\'t open %1$s</string>
@@ -34,6 +36,9 @@
         <item quantity="one">Folder, %d app</item>
         <item quantity="other">Folder, %d apps</item>
     </plurals>
+    <string name="a11y_work_app">Work</string>
+    <string name="a11y_cloned_app">Copy</string>
+    <string name="a11y_paused_app">Paused</string>
     <string name="a11y_section">Section %d</string>
     <string name="a11y_widgets_and_settings">Widgets and settings</string>
     <string name="a11y_move_to_previous_section">Move to previous section</string>

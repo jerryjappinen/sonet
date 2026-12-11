@@ -30,7 +30,7 @@ private inline fun startOrExplain(context: Context, failure: String, start: () -
 }
 
 private fun couldNotOpen(context: Context, app: AppEntry) =
-    context.getString(R.string.could_not_open_app, app.label)
+    context.getString(R.string.could_not_open_app, app.name)
 
 fun launchApp(context: Context, app: AppEntry, sourceBounds: Rect? = null) {
     startOrExplain(context, couldNotOpen(context, app)) {
@@ -48,6 +48,7 @@ fun openAppInfo(context: Context, app: AppEntry) {
 
 fun uninstallApp(context: Context, app: AppEntry) {
     val intent = Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.packageName, null))
+        .putExtra(Intent.EXTRA_USER, app.user)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     startOrExplain(context, couldNotOpen(context, app)) { context.startActivity(intent) }
 }

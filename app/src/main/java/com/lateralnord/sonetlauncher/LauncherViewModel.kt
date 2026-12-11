@@ -1,7 +1,6 @@
 package com.lateralnord.sonetlauncher
 
 import android.app.Application
-import android.content.ComponentName
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lateralnord.sonetlauncher.R
@@ -24,7 +23,13 @@ import com.lateralnord.sonetlauncher.data.PlacedWidget
 import com.lateralnord.sonetlauncher.data.WidgetSlot
 import com.lateralnord.sonetlauncher.data.WidgetStore
 import com.lateralnord.sonetlauncher.system.WidgetHost
+import com.lateralnord.sonetlauncher.data.ProfileAppsStore
+import com.lateralnord.sonetlauncher.data.ProfileKind
+import com.lateralnord.sonetlauncher.data.packageOf
 import com.lateralnord.sonetlauncher.data.partitionApps
+import com.lateralnord.sonetlauncher.data.personalKeyOf
+import com.lateralnord.sonetlauncher.data.profileSerialOf
+import com.lateralnord.sonetlauncher.data.withNextTo
 import com.lateralnord.sonetlauncher.data.withAppInSlot
 import com.lateralnord.sonetlauncher.ui.LauncherActions
 import kotlinx.coroutines.Dispatchers
@@ -45,9 +50,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val groupStore = GroupStore(application)
     // An uninstalled app leaves its group for good, so a group can't be left with one app
     // (and reinstalling it doesn't put it back).
-    private val repository = AppRepository(application) { packageName ->
-        groupStore.removeMembersWhere { packageOf(it) == packageName }
-    }
+    private val repository = AppRepository(application, ::onUninstalled)
+    private val profileApps = ProfileAppsStore(application)
+    private val workName = application.getString(R.string.work)
     private val legacyMore = LegacyMoreFolder(application)
     private val moreName = application.getString(R.string.more)
     private val dividerStore = DividerStore(application)
@@ -55,7 +60,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val preferencesStore = LauncherPreferencesStore(application)
     private val widgetStore = WidgetStore(application)
     private val slotsStore = ButtonSlotsStore(application)
-    val widgetHost = WidgetHost(application)
+    val widgetHost = WidgetHost(application, onRemoved = ::removeWidget)
 
     /** Widgets on the home screen, in order; see [WidgetSlot] for where each sits. */
     val widgets: StateFlow<List<PlacedWidget>> = widgetStore.widgets
@@ -83,37 +88,41 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     init {
         // Forget widgets whose app is gone, and release ids left over from an interrupted add.
-        val placed = widgetStore.widgets.value.filter { widgetHost.info(it.id) != null }
-        if (placed != widgetStore.widgets.value) widgetStore.save(placed)
+        // (Not while a profile is locked or switched off: its widgets can't be found then, but
+        // they come back.)
+        val saved = widgetStore.widgets.value
+        val placed = if (repository.allProfilesUnlocked()) saved.filter { widgetHost.info(it.id) != null } else saved
+        if (placed != saved) widgetStore.save(placed)
         widgetHost.deleteAllExcept(placed.mapTo(HashSet()) { it.id })
 
         // First run: hide the default hidden apps (e.g. Settings), put the common Google apps
         // in a "Google" group and the phone apps in a section at the top, once the app list
-        // is known.
+        // is known. Only personal apps: see placeProfileApps for the others.
         viewModelScope.launch {
             val installed = apps.filterNotNull().first()
             // The round buttons start with the camera at the bottom and a wallet app above it,
             // as they were before they could be chosen.
-            fun keyOf(packageName: String?) = installed.apps.firstOrNull { it.packageName == packageName }?.key
+            val personalApps = installed.personalApps
+            fun keyOf(packageName: String?) = personalApps.firstOrNull { it.packageName == packageName }?.key
             slotsStore.seedOnce(listOfNotNull(keyOf(installed.buttons.cameraPackage), keyOf(installed.buttons.walletPackage)))
             val firstRun = !groupStore.defaultsSeeded
             hiddenStore.hideDefaultsOnce(
-                installed.apps.filter { it.packageName in DefaultApps.HIDDEN_PACKAGES }.map { it.key }
+                personalApps.filter { it.packageName in DefaultApps.HIDDEN_PACKAGES }.map { it.key }
             )
             val topApps = if (firstRun) {
                 val packages = withContext(Dispatchers.IO) { repository.communicationPackages() }
                 val hiddenApps = hiddenStore.hidden.value
-                installed.apps
+                personalApps
                     .filter { it.packageName in packages && it.packageName !in installed.buttons.packages && it.key !in hiddenApps }
                     .map { it.key }
             } else emptyList()
-            val googleApps = installed.apps.filter { it.packageName in DefaultApps.GOOGLE_GROUP_PACKAGES }
+            val googleApps = personalApps.filter { it.packageName in DefaultApps.GOOGLE_GROUP_PACKAGES }
             groupStore.seedDefaultsOnce(mapOf(DefaultApps.GOOGLE_GROUP_NAME to googleApps.map { it.key }))
             // Then rarely used apps go in a "More" group, an ordinary group like any other.
             // On launchers from before More was a group, this keeps what the user put in it.
             val buttons = installed.buttons.packages
             val hiddenApps = hiddenStore.hidden.value
-            val moreApps = installed.apps.filter {
+            val moreApps = personalApps.filter {
                 it.packageName !in buttons && it.key !in hiddenApps && it.key !in topApps && legacyMore.wasInMore(it)
             }
             groupStore.createOnce(GroupStore.MORE_FLAG, moreName, moreApps.map { it.key })
@@ -130,14 +139,76 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             // them. (Not "missing from the app list": an app being updated can be missing.)
             val hidden = hiddenStore.hidden.value
             val uninstalled = withContext(Dispatchers.IO) {
-                groupStore.groups.value.flatMap { it.members }.mapNotNull(::packageOf).toSet()
+                groupStore.groups.value.flatMap { it.members }
                     .filterNotTo(HashSet(), repository::isInstalled)
             }
-            groupStore.removeMembersWhere { key -> key in hidden || packageOf(key) in uninstalled }
+            groupStore.removeMembersWhere { key -> key in hidden || key in uninstalled }
+
+            apps.filterNotNull().collect(::placeProfileApps)
         }
     }
 
-    private fun packageOf(key: String): String? = ComponentName.unflattenFromString(key)?.packageName
+    private fun onUninstalled(packageName: String, profileSerial: Long?) {
+        fun isGone(key: String) = packageOf(key) == packageName && profileSerialOf(key) == profileSerial
+        val workGroup = profileSerial?.let(profileApps::workGroup)
+        val hadWorkGroup = groupStore.groups.value.any { it.id == workGroup }
+        groupStore.removeMembersWhere(::isGone)
+        profileApps.forgetWhere(::isGone)
+        // Too few work apps left for a folder, which isn't the user's doing: with more of them,
+        // there will be a Work folder again.
+        if (profileSerial != null && hadWorkGroup && groupStore.groups.value.none { it.id == workGroup }) {
+            profileApps.setWorkGroup(profileSerial, null)
+        }
+    }
+
+    /**
+     * Gives work and cloned apps their starting place when they first appear. After that they're
+     * the user's to move, like any other app.
+     * - Work apps go in a "Work" folder, one for each work profile, made once there are enough
+     *   apps for a folder. If the user ungroups it, later work apps go in the main list.
+     * - Cloned apps go where the original is: in its folder, or its section of the main list.
+     */
+    private fun placeProfileApps(installed: InstalledApps) {
+        // Apps of a profile that was removed leave their groups for good, like uninstalled apps.
+        val serials = installed.profiles.mapTo(HashSet()) { it.serial }
+        fun isGone(key: String) = profileSerialOf(key).let { it != null && it !in serials }
+        groupStore.removeMembersWhere(::isGone)
+        profileApps.forgetWhere(::isGone)
+        // Nor are its widgets any use. Android doesn't say so, and lists them until it restarts.
+        val users = installed.profiles.mapTo(HashSet()) { it.user }
+        widgetStore.widgets.value
+            .filter { widget -> widgetHost.info(widget.id)?.let { it.profile !in users } ?: false }
+            .forEach { removeWidget(it.id) }
+
+        val placed = profileApps.placed
+        val (work, clones) = installed.apps
+            .filter { it.profile.kind != ProfileKind.Personal }
+            .partition { it.profile.kind == ProfileKind.Work }
+
+        val hidden = hiddenStore.hidden.value
+        work.groupBy { it.profile.serial }.forEach { (serial, apps) ->
+            val grouped = groupStore.groups.value.flatMapTo(HashSet()) { it.members }
+            val loose = apps.map { it.key }.filter { it !in grouped && it !in hidden }
+            val folder = profileApps.workGroup(serial)
+            if (folder == null) {
+                if (loose.size >= GroupStore.MIN_MEMBERS) profileApps.setWorkGroup(serial, groupStore.create(workName, loose))
+            } else {
+                val new = loose.filter { it !in placed }
+                if (new.isNotEmpty() && groupStore.groups.value.any { it.id == folder }) groupStore.addMembers(folder, new)
+            }
+        }
+
+        clones.map { it.key }.filter { it !in placed }.forEach { key ->
+            val original = personalKeyOf(key)
+            val folder = groupStore.groups.value.firstOrNull { original in it.members }
+            if (folder != null) groupStore.addMember(folder.id, key)
+            val layout = dividerStore.layout.value
+            val next = layout.withNextTo(key, original)
+            if (next != layout) dividerStore.save(next)
+        }
+
+        profileApps.addPlaced((work + clones).map { it.key }.filter { it !in placed })
+    }
 
     override fun createGroup(name: String, apps: List<AppEntry>) {
         groupStore.create(name.trim(), apps.map { it.key })

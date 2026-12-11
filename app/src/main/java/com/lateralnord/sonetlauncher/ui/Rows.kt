@@ -6,8 +6,10 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import com.lateralnord.sonetlauncher.R
+import com.lateralnord.sonetlauncher.data.ProfileKind
 import androidx.core.graphics.drawable.toDrawable
 import android.graphics.drawable.AdaptiveIconDrawable
 import androidx.compose.ui.geometry.Size
@@ -187,6 +189,8 @@ fun ListRow(
     longClick: (() -> Unit)? = null,
     accessibilityActions: List<CustomAccessibilityAction> = emptyList(),
     stateDescription: String? = null,
+    /** Right after the title, e.g. an [AppMark]. */
+    trailing: @Composable () -> Unit = {},
 ) {
     val longClickLabel = stringResource(R.string.a11y_show_options)
     // Held (long-pressed, not yet dragged): shrinks and fades a little rather than lighting up.
@@ -241,6 +245,7 @@ fun ListRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
+            trailing()
         }
         MenuAtPress(press, expanded = menuOpen, onDismiss = onDismissMenu, content = menu)
     }
@@ -394,6 +399,41 @@ fun DividerRow(
     }
 }
 
+/**
+ * After an app's name: a small briefcase on a work app, or a pause sign on any app that can't be
+ * opened for now. Nothing on other apps.
+ */
+@Composable
+fun AppMark(app: AppEntry, style: RowStyle) {
+    val icon = when {
+        app.paused -> R.drawable.ic_mark_paused
+        app.profile.kind == ProfileKind.Work -> R.drawable.ic_mark_work
+        else -> return
+    }
+    // Grows with the name, with the system's font size.
+    val size = with(LocalDensity.current) { (style.titleSize * AppMarkScale).toDp() }
+    Image(
+        painter = painterResource(icon),
+        contentDescription = null, // see appState
+        modifier = Modifier.padding(start = 8.dp).size(size),
+        colorFilter = ColorFilter.tint(style.text),
+    )
+}
+
+/** How big the mark is, next to the name's font size. */
+private const val AppMarkScale = 0.8f
+
+/** What sets [app] apart from an ordinary one, for screen readers; null if nothing does. */
+@Composable
+fun appState(app: AppEntry): String? = listOfNotNull(
+    when (app.profile.kind) {
+        ProfileKind.Personal -> null
+        ProfileKind.Clone -> stringResource(R.string.a11y_cloned_app)
+        ProfileKind.Work -> stringResource(R.string.a11y_work_app)
+    },
+    if (app.paused) stringResource(R.string.a11y_paused_app) else null,
+).joinToString().ifEmpty { null }
+
 @Composable
 fun AppIcon(app: AppEntry, size: Dp = IconSize) {
     // With "Colored icons", the whole icon as the system draws it, in the system's icon shape.
@@ -435,12 +475,15 @@ fun DragGhost(app: AppEntry, pointer: () -> Offset, style: RowStyle, iconSize: D
         if (LocalAppListStyle.current.showsIcons) {
             CompositionLocalProvider(LocalIconTint provides style.text) { AppIcon(app, iconSize) }
         } else {
-            Text(
-                text = app.label,
-                style = rowTitleStyle(style.titleSize).copy(shadow = style.textShadow),
-                color = style.text,
-                maxLines = 1,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = app.name,
+                    style = rowTitleStyle(style.titleSize).copy(shadow = style.textShadow),
+                    color = style.text,
+                    maxLines = 1,
+                )
+                AppMark(app, style)
+            }
         }
     }
 }

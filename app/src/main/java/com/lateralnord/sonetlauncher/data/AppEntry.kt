@@ -3,12 +3,14 @@ package com.lateralnord.sonetlauncher.data
 import android.content.ComponentName
 import android.os.UserHandle
 import androidx.compose.ui.graphics.ImageBitmap
+import java.text.Collator
 
 data class AppEntry(
-    /** Stable identifier, used for list keys and the More overrides. */
+    /** Stable identifier, different for each profile's copy of an app; see [appKey]. */
     val key: String,
     val component: ComponentName,
-    val user: UserHandle,
+    val profile: Profile,
+    /** The app's own name. Shown as [name]. */
     val label: String,
     /** One-color glyph without a background, tinted when drawn; see [IconRenderer]. */
     val icon: ImageBitmap,
@@ -16,10 +18,16 @@ data class AppEntry(
     val coloredIcon: ImageBitmap? = null,
     /** Whether the heuristic puts this app in the More group on first run. */
     val inMoreByDefault: Boolean,
-    /** False for preinstalled system apps, which can't be uninstalled. */
+    /** False for preinstalled system apps, and where the profile's admin doesn't allow it. */
     val canUninstall: Boolean,
+    /** Can't be opened for now: its profile is switched off, or an admin suspended the app. */
+    val paused: Boolean = false,
 ) {
     val packageName: String get() = component.packageName
+    val user: UserHandle get() = profile.user
+
+    /** The name to show: a cloned app has an asterisk, to tell it from the original. */
+    val name: String get() = if (profile.kind == ProfileKind.Clone) "$label*" else label
 }
 
 /**
@@ -36,7 +44,21 @@ data class ButtonApps(
 data class InstalledApps(
     val apps: List<AppEntry> = emptyList(),
     val buttons: ButtonApps = ButtonApps(),
-)
+    val profiles: List<Profile> = emptyList(),
+) {
+    val personalApps: List<AppEntry> get() = apps.filter { it.profile.kind == ProfileKind.Personal }
+}
+
+/**
+ * The order apps are listed in: alphabetical, and an app's copies in other profiles right after
+ * it (so by [AppEntry.label], without the clones' asterisk).
+ */
+fun appOrder(): Comparator<AppEntry> {
+    val collator = Collator.getInstance().apply { strength = Collator.PRIMARY }
+    return Comparator<AppEntry> { a, b -> collator.compare(a.label, b.label) }
+        .thenBy { it.profile.kind }
+        .thenBy { it.profile.serial }
+}
 
 /** A group with its installed apps, alphabetical. */
 data class GroupSection(
