@@ -670,14 +670,6 @@ fun LauncherScreen(
                 }
         ) {
             WallpaperScrim(scrim, centered = appListStyle == AppListStyle.Centered, Modifier.matchParentSize())
-            // Where a widget added after a long press on empty space at [y] goes: at the bottom if
-            // that's below the last app or folder, otherwise at the top. If the end of the apps is
-            // scrolled out of view, whether the list's end is on screen tells which side it's on.
-            fun emptySpaceWidgetSlot(y: Float): String {
-                val contentEnd = itemBounds[WidgetBoundsKeys.CONTENT_END]?.top
-                val below = if (contentEnd != null) y >= contentEnd else itemBounds[WidgetBoundsKeys.LIST_END] != null
-                return if (below) WidgetSlot.BOTTOM else WidgetSlot.TOP
-            }
             // The home screen's list (apps and widgets) and each round button shrink and fade
             // away on their own while a folder is open, and are hidden from screen readers.
             LazyColumn(
@@ -692,7 +684,7 @@ fun LauncherScreen(
                         onLongPress = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             fingerDown = true
-                            sheetWidgetSlot = emptySpaceWidgetSlot(it.y)
+                            sheetWidgetSlot = emptySpaceSlot(it.y, widgetSlots, itemBounds)
                         },
                         onEnd = { fingerDown = false },
                     ),
@@ -891,8 +883,10 @@ fun LauncherScreen(
                             modifier = Modifier
                                 .animateItem()
                                 .entrance(entrance, menuKey)
-                                .dropTarget(drag, DropTarget.App(app.key), edge = sectionTarget)
-                                .occupies(occupied, menuKey),
+                                // All across the screen, so it's easy to hit.
+                                .dropTarget(drag, DropTarget.App(app.key), edge = sectionTarget),
+                            // Beside the name is empty space, where a long press opens the sheet.
+                            contentModifier = Modifier.occupies(occupied, menuKey),
                         )
                     }
                 }
@@ -963,7 +957,8 @@ fun LauncherScreen(
                         ).joinToString(),
                         highlighted = drag.hovered == DropTarget.Group(group.id),
                         pressed = fingerDown && openMenu == menuKey,
-                        modifier = Modifier.animateItem().entrance(entrance, menuKey).dropTarget(drag, DropTarget.Group(group.id)).occupies(occupied, menuKey),
+                        modifier = Modifier.animateItem().entrance(entrance, menuKey).dropTarget(drag, DropTarget.Group(group.id)),
+                        contentModifier = Modifier.occupies(occupied, menuKey),
                     )
                 }
 
@@ -1075,6 +1070,16 @@ fun LauncherScreen(
                 anchorY = folderAnchorY,
                 style = wallpaperStyle,
                 onClose = { openFolder = null },
+                onLongPressEmptySpace = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    fingerDown = true
+                    sheetWidgetSlot = WidgetSlot.BOTTOM
+                },
+                // Not closed before the finger lifts: that would cut the gesture short.
+                onLongPressEnd = {
+                    fingerDown = false
+                    openFolder = null
+                },
                 actions = actions,
                 drag = drag,
                 onDropOut = ::onDropFromFolder,
@@ -1162,6 +1167,8 @@ private fun FolderPopupHost(
     anchorY: Float?,
     style: RowStyle,
     onClose: () -> Unit,
+    onLongPressEmptySpace: () -> Unit,
+    onLongPressEnd: () -> Unit,
     actions: LauncherActions,
     drag: DragState,
     onDropOut: (app: AppEntry, groupId: String?, target: DropTarget?) -> Unit,
@@ -1185,6 +1192,7 @@ private fun FolderPopupHost(
     if (apps.isEmpty()) return
 
     var openMenu by remember(folderId) { mutableStateOf<String?>(null) }
+    val occupied = remember(folderId) { OccupiedAreas() }
     var fingerDown by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf(Rect.Zero) }
     // Where the held app was pressed, and whether it has been dragged out of the panel.
@@ -1216,6 +1224,7 @@ private fun FolderPopupHost(
         onDismiss = onClose,
         hidden = draggedOut,
         onBounds = { panel = it },
+        modifier = Modifier.longPressOnEmptySpace(occupied, onLongPress = { onLongPressEmptySpace() }, onEnd = onLongPressEnd),
     ) { app ->
         CompositionLocalProvider(
             LocalMenuFingerDown provides fingerDown,
@@ -1300,6 +1309,7 @@ private fun FolderPopupHost(
                 pressed = heldApp?.key == app.key && !movedInside,
                 dimmed = heldApp?.key == app.key && movedInside,
                 horizontalPadding = 16.dp,
+                contentModifier = Modifier.occupies(occupied, app.key),
             )
         }
     }

@@ -168,9 +168,15 @@ fun surfaceRowStyle(): RowStyle {
 private const val PressedScale = 0.95f
 private const val PressedAlpha = 0.7f
 private const val HighlightAlpha = 0.14f
+/** Room to touch after a row's title. */
+private val RowEndPadding = 24.dp
+/** And before its icon: less, as an icon fills the row's round end better than text does. */
+private val IconStartPadding = 16.dp
 
 /**
- * One line in a list: [leading] icon, [title]. [gestures] goes *after* the
+ * One line in a list: [leading] icon, [title]. Only those can be touched, with some room around
+ * them; the rest of the line is empty space. [contentModifier] is for the part that can be
+ * touched, and [modifier] for the whole line. [gestures] goes *after* the
  * click handler so a long press can stop the tap from firing. [menu] is the long-press menu.
  *
  * For screen readers and other assistive tech, which can't use the custom gestures: [longClick]
@@ -188,6 +194,7 @@ fun ListRow(
     menu: @Composable ColumnScope.() -> Unit,
     leading: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    contentModifier: Modifier = Modifier,
     highlighted: Boolean = false,
     dimmed: Boolean = false,
     pressed: Boolean = false,
@@ -211,11 +218,23 @@ fun ListRow(
     val listStyle = LocalAppListStyle.current
     val centered = listStyle == AppListStyle.Centered
     val press = rememberPressPosition()
-    Box(modifier.padding(horizontal = 8.dp).recordPress(press)) {
+    // The icon or title stays at the list's margin, however much of the space before it is the row's.
+    val margin = sideMargin(horizontalPadding, listStyle)
+    val startPadding = when {
+        centered -> RowEndPadding
+        listStyle.showsIcons -> minOf(IconStartPadding, margin - 8.dp)
+        else -> margin - 8.dp
+    }
+    Box(
+        modifier
+            .fillMaxWidth()
+            .padding(start = if (centered) 8.dp else margin - startPadding, end = 8.dp)
+            .recordPress(press),
+        contentAlignment = if (centered) Alignment.Center else Alignment.CenterStart,
+    ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+            modifier = contentModifier
+                .clip(CircleShape)
                 .background(highlight)
                 // No ripple: it would stay lit for as long as a row is held. Holding shows the
                 // shrink-and-fade instead, and a tap launches straight away.
@@ -232,7 +251,8 @@ fun ListRow(
                     stateDescription?.let { this.stateDescription = it }
                 }
                 .then(gestures)
-                .padding(horizontal = sideMargin(horizontalPadding, listStyle) - 8.dp, vertical = 10.dp)
+                .padding(start = startPadding, end = RowEndPadding)
+                .padding(vertical = 10.dp)
                 .graphicsLayer {
                     scaleX = pressScale
                     scaleY = pressScale

@@ -96,7 +96,7 @@ import com.lateralnord.sonetlauncher.data.AppEntry
  * pane of its own ([title]), and the home screen behind it is hidden from them while it's open.
  * [hidden] fades it out (while such a drag is under way) but keeps it composed, since the row
  * being dragged owns the gesture. [onBounds] reports where the apps are on screen: a tap
- * anywhere else closes it.
+ * anywhere else closes it. [modifier] is for all of the screen.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -105,6 +105,7 @@ fun FolderPopup(
     anchorY: Float?,
     apps: List<AppEntry>,
     onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
     hidden: Boolean = false,
     onBounds: (Rect) -> Unit = {},
     row: @Composable (AppEntry) -> Unit,
@@ -126,8 +127,9 @@ fun FolderPopup(
         Modifier
             .fillMaxSize()
             .graphicsLayer { alpha = visible }
-            // Taps beside or between the apps close it; the rows take their own taps.
-            .pointerInput(Unit) { detectTapGestures { if (it !in rowsArea) onDismiss() } }
+            // The rows take their own taps; anywhere else closes it.
+            .pointerInput(Unit) { detectTapGestures { onDismiss() } }
+            .then(modifier)
             .semantics { paneTitle = title },
         contentAlignment = Alignment.Center,
     ) {
