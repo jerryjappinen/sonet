@@ -25,6 +25,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TileMode
@@ -205,6 +207,9 @@ private fun Modifier.homeContent(folderShown: Boolean, fade: Float, shrink: Floa
 private const val HomeTraceAlpha = 0.3f
 private val HomeBlur = 16.dp
 
+/** How much smaller the list gets while the launcher preferences are open. */
+private const val SheetListShrink = 0.06f
+
 /** The list item with the welcome message. */
 private const val WELCOME_KEY = "welcome"
 /** List items that are part of the entrance, by the start of their keys. */
@@ -307,6 +312,10 @@ fun LauncherScreen(
     // The home screen's sheet (widgets and preferences), from a long press on empty space or a
     // divider; open while this is set: where a widget picked in it goes (a WidgetSlot).
     var sheetWidgetSlot by rememberSaveable { mutableStateOf<String?>(null) }
+    // How far that sheet is open (0 to 1): the list shrinks a little with it. Smoothed, for when
+    // the sheet goes away at once.
+    var sheetOpenness by remember { mutableFloatStateOf(0f) }
+    val sheetShrink = animateFloatAsState(sheetOpenness, spring(stiffness = Spring.StiffnessMedium), label = "sheetShrink")
     // Whether the sheet opens fully straight away, rather than part way.
     var sheetStartsExpanded by rememberSaveable { mutableStateOf(false) }
     // Changes to open the sheet afresh if it's already open.
@@ -678,6 +687,11 @@ fun LauncherScreen(
                     .fillMaxSize()
                     // A subtler shrink than the round buttons': the list is much bigger.
                     .homeContent(folderShown, homeFade, shrink = 0.04f)
+                    .graphicsLayer {
+                        val scale = 1f - SheetListShrink * sheetShrink.value
+                        scaleX = scale
+                        scaleY = scale
+                    }
                     .nestedScroll(swipeDown)
                     .longPressOnEmptySpace(
                         areas = occupied,
@@ -1114,6 +1128,7 @@ fun LauncherScreen(
         key(sheetOpenings) {
         LauncherPreferencesSheet(
             startExpanded = sheetStartsExpanded,
+            onOpenness = { sheetOpenness = it },
             appListStyle = appListStyle,
             onAppListStyleChange = actions::setAppListStyle,
             strongOverlay = strongOverlay,

@@ -238,10 +238,13 @@ fun LauncherPreferencesSheet(
     onDismiss: () -> Unit,
     // Opens fully straight away.
     startExpanded: Boolean = false,
+    // See [PeekingSheet].
+    onOpenness: (Float) -> Unit = {},
 ) {
     PeekingSheet(
         onDismiss = onDismiss,
         startExpanded = startExpanded,
+        onOpenness = onOpenness,
         shape = RoundedCornerShape(topStart = SheetCornerRadius, topEnd = SheetCornerRadius),
     ) {
         // Widgets first, in rows that scroll sideways to the sheet's edges, set apart from the
