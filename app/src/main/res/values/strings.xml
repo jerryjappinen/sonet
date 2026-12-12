@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Sonet</string>
+    <string name="app_name">Sonet Launcher</string>
     <string name="more">More</string>
     <!-- Name of the folder work apps start in. -->
     <string name="work">Work</string>
