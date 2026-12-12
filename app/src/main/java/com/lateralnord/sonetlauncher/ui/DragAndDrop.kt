@@ -22,7 +22,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import com.lateralnord.sonetlauncher.data.AppEntry
 
-/** Something an app can be dropped on: in the main list, or a round button's slot. */
+/** Something an app can be dropped on: in the main list, a round button's slot, or the trash. */
 sealed interface DropTarget {
     /** A round button's slot in the bottom right corner, from the bottom (0) up. */
     data class Slot(val index: Int) : DropTarget
@@ -37,6 +37,8 @@ sealed interface DropTarget {
     data class NewSection(val beforeDividerId: String?) : DropTarget
     /** The space above the first app: dropping here makes a new section at the top. */
     data object NewFirstSection : DropTarget
+    /** The trash, near the top right corner: dropping here offers to hide or uninstall the app. */
+    data object Trash : DropTarget
 }
 
 /**
@@ -100,8 +102,8 @@ class DragState(private val moveThresholdPx: Float) {
         }
         hovered = null
         val self = DropTarget.App(app.key)
-        // The round buttons float over the list, so their slots come first.
-        val (target, rect) = bounds.entries.firstOrNull { (target, rect) -> target is DropTarget.Slot && rect.contains(pointer) }
+        // The round buttons and the trash float over the list, so they come first.
+        val (target, rect) = bounds.entries.firstOrNull { (target, rect) -> (target is DropTarget.Slot || target == DropTarget.Trash) && rect.contains(pointer) }
             ?: bounds.entries.firstOrNull { (_, rect) -> rect.contains(pointer) }
             ?: return
         val edge = edgeTargets[target]

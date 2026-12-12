@@ -1,6 +1,8 @@
 package com.lateralnord.sonetlauncher.ui
 
 import androidx.compose.runtime.getValue
+import com.lateralnord.sonetlauncher.ui.theme.popupContainer
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.setValue
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.AnchoredDraggableDefaults
@@ -210,7 +212,7 @@ fun PeekingSheet(
 
         Surface(
             shape = shape,
-            color = BottomSheetDefaults.ContainerColor,
+            color = MaterialTheme.colorScheme.popupContainer,
             modifier = Modifier
                 .offset { IntOffset(0, (if (state.offset.isNaN()) fullHeight else state.offset).roundToInt()) }
                 .fillMaxWidth()

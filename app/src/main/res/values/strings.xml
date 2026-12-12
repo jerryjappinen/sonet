@@ -11,6 +11,8 @@
     <string name="welcome_greeting">Welcome to Sonet</string>
     <string name="app_info">App info</string>
     <string name="uninstall">Uninstall</string>
+    <!-- For system apps and apps an admin doesn't allow to be removed. -->
+    <string name="cannot_uninstall">This app cannot be uninstalled</string>
     <string name="could_not_open_app">Couldn\'t open %1$s</string>
     <string name="could_not_open_settings">Couldn\'t open settings</string>
     <string name="new_group_title">Name group</string>
