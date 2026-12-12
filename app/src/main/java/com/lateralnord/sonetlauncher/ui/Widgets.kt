@@ -132,6 +132,30 @@ fun widgetSlots(main: List<MainSection>): List<String> =
 fun effectiveSlot(widget: PlacedWidget, slots: List<String>): String =
     if (widget.slot in slots) widget.slot else WidgetSlot.BOTTOM
 
+/**
+ * Where a widget goes that's added from a press on empty space at [y] (root coordinates): above
+ * the first app or below the last one if the press was there, otherwise the nearest gap between
+ * sections, or end of the list, that's on screen. [bounds] are the positions of the list's items
+ * under their [WidgetBoundsKeys].
+ */
+fun emptySpaceSlot(y: Float, slots: List<String>, bounds: Map<String, Rect>): String {
+    val start = bounds[WidgetBoundsKeys.START_GAP]?.top
+    val end = bounds[WidgetBoundsKeys.CONTENT_END]?.top
+    // With the end of the apps scrolled out of view, the list's end tells which side it's on.
+    val below = if (end != null) y >= end else bounds[WidgetBoundsKeys.LIST_END] != null
+    if (below) return WidgetSlot.BOTTOM
+    if (start != null && y <= start) return WidgetSlot.TOP
+    val places = slots.mapNotNull { slot ->
+        val at = when (slot) {
+            WidgetSlot.TOP -> start
+            WidgetSlot.BOTTOM -> end
+            else -> bounds[WidgetBoundsKeys.slotEnd(slot)]?.center?.y
+        }
+        at?.let { slot to it }
+    }
+    return places.minByOrNull { (_, at) -> abs(at - y) }?.first ?: WidgetSlot.TOP
+}
+
 /** The widgets shown in [slot], in order. */
 fun List<PlacedWidget>.inSlot(slot: String, slots: List<String>): List<PlacedWidget> =
     filter { effectiveSlot(it, slots) == slot }
