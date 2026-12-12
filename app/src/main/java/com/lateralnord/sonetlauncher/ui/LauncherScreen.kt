@@ -1009,14 +1009,17 @@ fun LauncherScreen(
             TopTapArea(
                 showBar = hideStatusBar && notificationDots && shadeHasNotifications,
                 showLowBattery = hideStatusBar && batteryLow,
+                covered = openFolder != null || (drag.dragging != null && drag.moved),
                 // These take the focus too, but leave the top of the screen as it is.
-                ownPopupOpen = openMenu != null || nameDialog != null || openFolder != null,
+                ownPopupOpen = openMenu != null || nameDialog != null,
                 style = wallpaperStyle,
                 darkText = contrast.darkText,
                 statusBarHeight = statusBarPadding.calculateTopPadding(),
                 statusBarShown = !hideStatusBar,
                 iconCenter = sideInset + RowHorizontalPadding + IconSize / 2,
-                modifier = Modifier.align(Alignment.TopStart).homeContent(folderShown, homeFade),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .then(if (folderShown) Modifier.clearAndSetSemantics { } else Modifier),
             )
 
             // The round buttons, from the bottom up. While an app is dragged, the free slots are
@@ -1454,12 +1457,14 @@ private fun roundButtonColors(darkText: Boolean): Pair<Color, Color> {
  * icons, in the colour of the app list and centred over its icons ([iconCenter] from the screen's
  * edge, whether or not the list style shows them). With [showLowBattery], it says so on a pill
  * in the round buttons' colours, where the status bar has its battery icon, a little lower than
- * the bar. Both go away while something is over the home screen: see [uncovered].
+ * the bar. Both go away while something is over the home screen: see [uncovered], for
+ * [covered] and [ownPopupOpen] too.
  */
 @Composable
 private fun TopTapArea(
     showBar: Boolean,
     showLowBattery: Boolean,
+    covered: Boolean,
     ownPopupOpen: Boolean,
     style: RowStyle,
     darkText: Boolean,
@@ -1470,7 +1475,7 @@ private fun TopTapArea(
 ) {
     val barAlpha by animateFloatAsState(if (showBar) 1f else 0f, tween(200), label = "notificationBar")
     val lowBatteryAlpha by animateFloatAsState(if (showLowBattery) 1f else 0f, tween(200), label = "lowBattery")
-    val uncovered = uncovered(ownPopupOpen)
+    val uncovered = uncovered(covered, ownPopupOpen)
     fun GraphicsLayerScope.show(shown: Float) {
         alpha = shown * uncovered.value
         scaleX = CoveredScale + (1f - CoveredScale) * uncovered.value
@@ -1555,21 +1560,23 @@ private fun TopTapArea(
 }
 
 /**
- * From 1 to 0 as something covers the home screen, and back a little after it's gone. Android
+ * From 1 to 0 as something covers the home screen, and back a little after it's gone: an open
+ * folder or a dragged app ([covered]), or anything that isn't part of the home screen. Android
  * doesn't tell apps that the notification shade is open, but the shade does take the focus from
  * the home screen, as do other apps and the power menu. Sonet's own menus and dialogs
  * ([ownPopupOpen]) do so too, but don't count.
  */
 @Composable
-private fun uncovered(ownPopupOpen: Boolean): State<Float> {
+private fun uncovered(covered: Boolean, ownPopupOpen: Boolean): State<Float> {
     val focused = LocalWindowInfo.current.isWindowFocused
-    var covered by remember { mutableStateOf(!focused) }
+    var focusTaken by remember { mutableStateOf(!focused) }
     // Decided when the focus goes, not while it's away: a menu has closed slightly before the
     // focus is back.
-    LaunchedEffect(focused) { covered = !focused && !ownPopupOpen }
+    LaunchedEffect(focused) { focusTaken = !focused && !ownPopupOpen }
+    val away = covered || focusTaken
     return animateFloatAsState(
-        targetValue = if (covered) 0f else 1f,
-        animationSpec = if (covered) tween(CoverMillis) else tween(UncoverMillis, delayMillis = UncoverDelayMillis),
+        targetValue = if (away) 0f else 1f,
+        animationSpec = if (away) tween(CoverMillis) else tween(UncoverMillis, delayMillis = UncoverDelayMillis),
         label = "uncovered",
     )
 }
