@@ -88,6 +88,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.geometry.Rect
@@ -1335,7 +1336,9 @@ private fun AppButton(
 
 /**
  * A small rounded bar where the status bar has its clock and notification icons: like a
- * notification dot next to an app's name, but [NotificationBarStretch] times as wide.
+ * notification dot next to an app's name, but [NotificationBarStretch] times as wide. Tapping it,
+ * or anywhere near it up to the screen's corner, opens the notification shade, as does swiping
+ * down from there (which the list under it would otherwise see to).
  */
 @Composable
 private fun NotificationBar(visible: Boolean, style: RowStyle, statusBarHeight: Dp, modifier: Modifier = Modifier) {
@@ -1354,17 +1357,43 @@ private fun NotificationBar(visible: Boolean, style: RowStyle, statusBarHeight: 
         val overlaps = to > from && from.toDp() < NotificationBarStart + width && to.toDp() > NotificationBarStart
         if (overlaps) to.toDp() + 8.dp else NotificationBarStart
     }
+    val context = LocalContext.current
     Box(
         modifier
-            .padding(start = start, top = ((statusBarHeight - height) / 2).coerceAtLeast(0.dp))
-            .size(width, height)
-            .graphicsLayer { this.alpha = alpha }
-            .background(style.dot, CircleShape)
+            .size(start + width + NotificationBarTouchMargin, maxOf(statusBarHeight, MinTouchHeight))
+            .clickable(
+                interactionSource = null,
+                indication = null,
+                enabled = visible,
+                onClickLabel = stringResource(R.string.a11y_open),
+                role = Role.Button,
+            ) { expandNotificationShade(context) }
+            .pointerInput(Unit) {
+                var opened = false
+                detectVerticalDragGestures(onDragStart = { opened = false }) { _, down ->
+                    if (down > 0 && !opened) {
+                        opened = true
+                        expandNotificationShade(context)
+                    }
+                }
+            }
             .semantics { contentDescription = label },
-    )
+    ) {
+        Box(
+            Modifier
+                .padding(start = start, top = ((statusBarHeight - height) / 2).coerceAtLeast(0.dp))
+                .size(width, height)
+                .graphicsLayer { this.alpha = alpha }
+                .background(style.dot, CircleShape),
+        )
+    }
 }
 
 private const val NotificationBarStretch = 6
+// How far past the bar's end a tap still counts, and the least height for comfortable tapping
+// (it stays within the empty space above the list).
+private val NotificationBarTouchMargin = 24.dp
+private val MinTouchHeight = 48.dp
 /** About where the clock starts: Android doesn't say exactly, and it differs between phones. */
 private val NotificationBarStart = 24.dp
 
