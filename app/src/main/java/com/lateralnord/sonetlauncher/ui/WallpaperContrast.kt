@@ -34,7 +34,8 @@ import androidx.core.view.WindowCompat
 data class WallpaperContrast(
     val darkText: Boolean,
     val text: Color,
-    val secondaryText: Color,
+    /** Text buttons: a more colourful accent tone than [text], the one dialogs use for theirs. */
+    val accent: Color,
     /** Notification dots: the palette's contrasting (tertiary) accent, so they stand out from the text. */
     val dot: Color,
     /**
@@ -62,7 +63,7 @@ private fun contrastFor(context: Context, darkText: Boolean): WallpaperContrast 
         WallpaperContrast(
             darkText = true,
             text = text,
-            secondaryText = text.copy(alpha = 0.75f),
+            accent = color(android.R.color.system_accent1_600),
             dot = color(android.R.color.system_accent3_600).asDot(),
             // The lightest accent tone, a little more colourful (it's nearly white) and more
             // opaque than before, to match the dark overlay's strength.
@@ -74,7 +75,7 @@ private fun contrastFor(context: Context, darkText: Boolean): WallpaperContrast 
         WallpaperContrast(
             darkText = false,
             text = text,
-            secondaryText = text.copy(alpha = 0.8f),
+            accent = color(android.R.color.system_accent1_200),
             dot = color(android.R.color.system_accent3_200).asDot(),
             // The deepest accent tone, made much more colourful for a clear tint (and a touch
             // brighter, since a colour that dark can't show much), with more opacity to keep

@@ -32,7 +32,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lateralnord.sonetlauncher.R
@@ -112,7 +111,6 @@ fun WelcomeItem(text: WelcomeText, style: RowStyle, onDismiss: () -> Unit, modif
     val listStyle = LocalAppListStyle.current
     val centered = listStyle == AppListStyle.Centered
     val align = if (centered) TextAlign.Center else TextAlign.Start
-    val color = style.text.copy(alpha = WelcomeAlpha)
     val textStyle = MaterialTheme.typography.bodyLarge.copy(
         fontSize = 18.sp,
         lineHeight = 25.sp,
@@ -144,11 +142,11 @@ fun WelcomeItem(text: WelcomeText, style: RowStyle, onDismiss: () -> Unit, modif
         ) { shown ->
             when (shown) {
                 WelcomeText.Hint -> Column(horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start) {
-                    Text(stringResource(R.string.welcome_hint), style = textStyle, color = color)
+                    Text(stringResource(R.string.welcome_hint), style = textStyle, color = style.text)
                     Text(
                         stringResource(R.string.welcome_dismiss),
-                        style = textStyle.copy(fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline),
-                        color = color,
+                        style = textStyle.copy(fontWeight = FontWeight.Bold),
+                        color = style.accent,
                         modifier = Modifier
                             .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onDismiss)
                             // Easier to hit than just the words.
@@ -158,7 +156,7 @@ fun WelcomeItem(text: WelcomeText, style: RowStyle, onDismiss: () -> Unit, modif
                 WelcomeText.Greeting -> Text(
                     stringResource(R.string.welcome_greeting),
                     style = textStyle,
-                    color = color,
+                    color = style.text,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
                 WelcomeText.None -> Box(Modifier)
@@ -167,7 +165,6 @@ fun WelcomeItem(text: WelcomeText, style: RowStyle, onDismiss: () -> Unit, modif
     }
 }
 
-private const val WelcomeAlpha = 0.65f
 private val WelcomeGap = 26.dp
 private val WelcomeButtonsSpace = 84.dp
 private const val WelcomeFadeMillis = 400

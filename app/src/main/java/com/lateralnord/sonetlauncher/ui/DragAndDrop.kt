@@ -183,9 +183,8 @@ fun Modifier.dropTarget(
 }
 
 /**
- * Long press for rows that only have a menu. [onLongPress] fires as soon as the press is
- * recognised (open the menu then, see [LocalMenuFingerDown]); [onEnd] when the finger lifts
- * or the gesture is cancelled.
+ * Long press without a drag. [onLongPress] fires as soon as the press is recognised, and [onEnd]
+ * when the finger lifts or the gesture is cancelled.
  */
 @Composable
 fun Modifier.longPress(key: Any, onLongPress: () -> Unit, onEnd: () -> Unit): Modifier =

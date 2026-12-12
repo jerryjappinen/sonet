@@ -4,7 +4,7 @@ package com.lateralnord.sonetlauncher.data
 object DefaultApps {
     /**
      * Hidden the first time the launcher runs: reached in other ways (Settings from the
-     * notification shade). They're in Hidden apps, from the home screen's long-press menu.
+     * notification shade). They're in Hidden apps, from the launcher preferences.
      */
     val HIDDEN_PACKAGES = setOf(
         "com.android.settings", // Settings

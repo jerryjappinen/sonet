@@ -2,14 +2,12 @@ package com.lateralnord.sonetlauncher.ui
 
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import com.lateralnord.sonetlauncher.R
-import com.lateralnord.sonetlauncher.ui.theme.popupContainer
 import com.lateralnord.sonetlauncher.data.ProfileKind
 import androidx.core.graphics.drawable.toDrawable
 import android.graphics.drawable.AdaptiveIconDrawable
@@ -24,13 +22,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,18 +34,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,10 +59,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.Dp
@@ -82,7 +67,6 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.PopupProperties
 import com.lateralnord.sonetlauncher.data.AppEntry
 import com.lateralnord.sonetlauncher.data.AppListStyle
 import com.lateralnord.sonetlauncher.data.AppRepository
@@ -136,7 +120,8 @@ private const val NoIconTitleScale = 1.15f
 @Immutable
 data class RowStyle(
     val text: Color,
-    val secondaryText: Color,
+    /** Text buttons. */
+    val accent: Color,
     /** Notification dots. */
     val dot: Color,
     val titleSize: TextUnit,
@@ -146,7 +131,7 @@ data class RowStyle(
 
 /** The main list's style. [textShadow] adds a soft shadow behind the titles. */
 fun WallpaperContrast.rowStyle(textShadow: Shadow? = null) =
-    RowStyle(text, secondaryText, dot, MainListTitleSize, textShadow)
+    RowStyle(text, accent, dot, MainListTitleSize, textShadow)
 
 /**
  * Rows in popups (folders): names and icons in the same accent tones as the main list, picked
@@ -160,7 +145,7 @@ fun surfaceRowStyle(): RowStyle {
     val text = colorResource(if (dark) android.R.color.system_accent1_50 else android.R.color.system_accent1_900)
     return RowStyle(
         text = text,
-        secondaryText = text.copy(alpha = if (dark) 0.8f else 0.75f),
+        accent = MaterialTheme.colorScheme.primary,
         dot = colorResource(if (dark) android.R.color.system_accent3_200 else android.R.color.system_accent3_600).asDot(),
         titleSize = PopupTitleSize,
     )
@@ -168,9 +153,9 @@ fun surfaceRowStyle(): RowStyle {
 
 private const val PressedScale = 0.95f
 private const val PressedAlpha = 0.7f
-private const val HighlightAlpha = 0.14f
+internal const val HighlightAlpha = 0.14f
 /** Room to touch after a row's title. */
-private val RowEndPadding = 24.dp
+internal val RowEndPadding = 24.dp
 /** And before its icon: less, as an icon fills the row's round end better than text does. */
 private val IconStartPadding = 16.dp
 
@@ -178,11 +163,10 @@ private val IconStartPadding = 16.dp
  * One line in a list: [leading] icon, [title]. Only those can be touched, with some room around
  * them; the rest of the line is empty space. [contentModifier] is for the part that can be
  * touched, and [modifier] for the whole line. [gestures] goes *after* the
- * click handler so a long press can stop the tap from firing. [menu] is the long-press menu,
- * if there is one.
+ * click handler so a long press can stop the tap from firing.
  *
- * For screen readers and other assistive tech, which can't use the custom gestures: [longClick]
- * is the long press (opening the menu), [accessibilityActions] stand in for dragging, and
+ * For screen readers and other assistive tech, which can't use the custom gestures:
+ * [accessibilityActions] stand in for dragging, and
  * [onClickLabel] and [stateDescription] describe the row. None of them shows on screen.
  */
 @Composable
@@ -190,19 +174,15 @@ fun ListRow(
     title: String,
     style: RowStyle,
     onClick: () -> Unit,
-    gestures: Modifier,
     leading: @Composable () -> Unit,
     modifier: Modifier = Modifier,
-    menuOpen: Boolean = false,
-    onDismissMenu: () -> Unit = {},
-    menu: (@Composable ColumnScope.() -> Unit)? = null,
+    gestures: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
     highlighted: Boolean = false,
     dimmed: Boolean = false,
     pressed: Boolean = false,
     horizontalPadding: Dp = RowHorizontalPadding,
     onClickLabel: String? = null,
-    longClick: (() -> Unit)? = null,
     accessibilityActions: List<CustomAccessibilityAction> = emptyList(),
     stateDescription: String? = null,
     /** A notification dot at the title's top right. */
@@ -210,7 +190,6 @@ fun ListRow(
     /** Right after the title, e.g. an [AppMark]. */
     trailing: @Composable () -> Unit = {},
 ) {
-    val longClickLabel = stringResource(R.string.a11y_show_options)
     // Held (long-pressed, not yet dragged): shrinks and fades a little rather than lighting up.
     val pressScale by animateFloatAsState(if (pressed) PressedScale else 1f, tween(120), label = "pressScale")
     val pressAlpha by animateFloatAsState(if (pressed) PressedAlpha else 1f, tween(120), label = "pressAlpha")
@@ -219,7 +198,6 @@ fun ListRow(
     val highlight = if (highlighted) style.text.copy(alpha = HighlightAlpha) else Color.Transparent
     val listStyle = LocalAppListStyle.current
     val centered = listStyle == AppListStyle.Centered
-    val press = rememberPressPosition()
     // The icon or title stays at the list's margin, however much of the space before it is the row's.
     val margin = sideMargin(horizontalPadding, listStyle)
     val startPadding = when {
@@ -230,8 +208,7 @@ fun ListRow(
     Box(
         modifier
             .fillMaxWidth()
-            .padding(start = if (centered) 8.dp else margin - startPadding, end = 8.dp)
-            .recordPress(press),
+            .padding(start = if (centered) 8.dp else margin - startPadding, end = 8.dp),
         contentAlignment = if (centered) Alignment.Center else Alignment.CenterStart,
     ) {
         Row(
@@ -248,7 +225,6 @@ fun ListRow(
                     onClick = onClick,
                 )
                 .semantics {
-                    longClick?.let { onLongClick(label = longClickLabel) { it(); true } }
                     if (accessibilityActions.isNotEmpty()) customActions = accessibilityActions
                     stateDescription?.let { this.stateDescription = it }
                 }
@@ -277,75 +253,6 @@ fun ListRow(
                 modifier = Modifier.weight(1f, fill = false).titleDot(dot, style),
             )
             trailing()
-        }
-        if (menu != null) MenuAtPress(press, expanded = menuOpen, onDismiss = onDismissMenu, content = menu)
-    }
-}
-
-/**
- * True while the finger that opened a long-press menu is still down. The menu opens as soon
- * as the press is recognised, but mustn't take focus until the finger lifts: a focusable
- * popup window appearing mid-gesture stops touch events reaching the main window (and has
- * led to an ANR). Once the finger is up the menu becomes focusable, so Back and taps
- * outside close it as usual.
- */
-val LocalMenuFingerDown = compositionLocalOf { false }
-
-/** The menu from a long press on a folder's row. */
-@Composable
-fun LongPressMenu(
-    expanded: Boolean,
-    onDismiss: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    DropdownMenu(
-        expanded = expanded,
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(16.dp),
-        containerColor = MaterialTheme.colorScheme.popupContainer,
-        properties = PopupProperties(focusable = !LocalMenuFingerDown.current),
-        content = content,
-    )
-}
-
-/** Where the last finger went down on a row, across it, so the row's menu can open there. */
-@Stable
-class PressPosition {
-    var x by mutableFloatStateOf(Float.NaN)
-}
-
-@Composable
-fun rememberPressPosition() = remember { PressPosition() }
-
-/**
- * Notes where each touch on this element starts, into [press]. Only watches: the touch still
- * goes on to the row's own gestures and the list's scrolling.
- */
-fun Modifier.recordPress(press: PressPosition): Modifier = pointerInput(press) {
-    awaitEachGesture {
-        press.x = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position.x
-    }
-}
-
-/**
- * A [LongPressMenu] for the row it's in (a [BoxScope]), opening where the finger pressed rather
- * than at the row's start: to the right of the finger, or to its left if there's no room.
- * Vertically it's placed against the row as a whole, below it or above it.
- */
-@Composable
-fun BoxScope.MenuAtPress(
-    press: PressPosition,
-    expanded: Boolean,
-    onDismiss: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Box(Modifier.matchParentSize()) {
-        Box(
-            Modifier
-                .fillMaxHeight()
-                .offset { IntOffset(if (press.x.isNaN()) 0 else press.x.roundToInt(), 0) },
-        ) {
-            LongPressMenu(expanded = expanded, onDismiss = onDismiss, content = content)
         }
     }
 }

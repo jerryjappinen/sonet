@@ -15,13 +15,9 @@
     <string name="cannot_uninstall">This app cannot be uninstalled</string>
     <string name="could_not_open_app">Couldn\'t open %1$s</string>
     <string name="could_not_open_settings">Couldn\'t open settings</string>
-    <string name="new_group_title">Name group</string>
-    <string name="rename_group_title">Rename group</string>
-    <string name="group_name">Group name</string>
+    <!-- A new folder's name until the user types one. -->
+    <string name="new_folder">New folder</string>
     <string name="rename">Rename</string>
-    <string name="ungroup">Ungroup</string>
-    <string name="save">Save</string>
-    <string name="cancel">Cancel</string>
     <string name="app_list_style_left_with_icons">Left with icons</string>
     <string name="app_list_style_left">Left</string>
     <string name="app_list_style_centered">Centered</string>
@@ -39,8 +35,8 @@
     <string name="remove_widget">Remove widget</string>
     <!-- For screen readers and other assistive tech only: never shown on screen. -->
     <string name="a11y_open">Open</string>
+    <string name="a11y_folder_name">Folder name</string>
     <string name="a11y_open_folder">Open folder</string>
-    <string name="a11y_show_options">Show options</string>
     <plurals name="a11y_folder_state">
         <item quantity="one">Folder, %d app</item>
         <item quantity="other">Folder, %d apps</item>

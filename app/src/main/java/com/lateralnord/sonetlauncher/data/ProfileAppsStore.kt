@@ -26,7 +26,7 @@ class ProfileAppsStore(context: Context) {
 
     /**
      * Id of the Work folder made for a work profile, or null if none has been made yet. The
-     * folder itself may be gone: the user ungrouped it, and it isn't made again.
+     * folder itself may be gone: the user emptied it, and it isn't made again.
      */
     fun workGroup(profileSerial: Long): String? = prefs.getString(KEY_WORK_GROUP + profileSerial, null)
 
