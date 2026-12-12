@@ -3,6 +3,10 @@
     <string name="more">More</string>
     <!-- Name of the folder work apps start in. -->
     <string name="work">Work</string>
+    <!-- Shown to new users at the end of the app list. -->
+    <string name="welcome_hint">Long press to customize</string>
+    <string name="welcome_dismiss">Got it</string>
+    <string name="welcome_greeting">Welcome to Sonet</string>
     <string name="app_info">App info</string>
     <string name="uninstall">Uninstall</string>
     <string name="could_not_open_app">Couldn\'t open %1$s</string>

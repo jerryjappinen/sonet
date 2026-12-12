@@ -20,6 +20,8 @@ import com.lateralnord.sonetlauncher.data.HiddenAppsStore
 import com.lateralnord.sonetlauncher.data.LauncherPreferencesStore
 import com.lateralnord.sonetlauncher.data.LegacyMoreFolder
 import com.lateralnord.sonetlauncher.data.PlacedWidget
+import com.lateralnord.sonetlauncher.data.WelcomeStep
+import com.lateralnord.sonetlauncher.data.WelcomeStore
 import com.lateralnord.sonetlauncher.data.WidgetSlot
 import com.lateralnord.sonetlauncher.data.WidgetStore
 import com.lateralnord.sonetlauncher.system.NotificationDots
@@ -37,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filterNotNull
@@ -52,6 +55,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val groupStore = GroupStore(application)
     // An uninstalled app leaves its group for good, so a group can't be left with one app
     // (and reinstalling it doesn't put it back).
+    // Asked before the first-run setup below, which is what tells a new user from others.
+    private val welcomeStore = WelcomeStore(application, newUser = !groupStore.defaultsSeeded)
     private val repository = AppRepository(application, ::onUninstalled)
     private val profileApps = ProfileAppsStore(application)
     private val workName = application.getString(R.string.work)
@@ -66,6 +71,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     /** Widgets on the home screen, in order; see [WidgetSlot] for where each sits. */
     val widgets: StateFlow<List<PlacedWidget>> = widgetStore.widgets
+
+    val welcomeStep: StateFlow<WelcomeStep> = welcomeStore.step
+
+    private val _setUp = MutableStateFlow(false)
+    /** Whether the apps are loaded and, on the first run, in their starting places. */
+    val setUp: StateFlow<Boolean> = _setUp.asStateFlow()
 
     val appListStyle: StateFlow<AppListStyle> = preferencesStore.appListStyle
     val strongOverlay: StateFlow<Boolean> = preferencesStore.strongOverlay
@@ -158,7 +169,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
             groupStore.removeMembersWhere { key -> key in hidden || key in uninstalled }
 
-            apps.filterNotNull().collect(::placeProfileApps)
+            apps.filterNotNull().collect {
+                placeProfileApps(it)
+                _setUp.value = true
+            }
         }
     }
 
@@ -264,6 +278,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     override fun setStrongOverlay(strong: Boolean) = preferencesStore.setStrongOverlay(strong)
 
     override fun setHideStatusBar(hide: Boolean) = preferencesStore.setHideStatusBar(hide)
+
+    override fun finishEntrance() = welcomeStore.save(WelcomeStep.Message)
+
+    override fun dismissWelcome() = welcomeStore.save(WelcomeStep.Done)
 
     override fun setNotificationDots(on: Boolean) {
         preferencesStore.setNotificationDots(on)

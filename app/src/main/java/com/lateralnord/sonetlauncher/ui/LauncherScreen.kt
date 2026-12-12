@@ -116,6 +116,7 @@ import com.lateralnord.sonetlauncher.data.AppListStyle
 import com.lateralnord.sonetlauncher.data.AppSections
 import com.lateralnord.sonetlauncher.data.MainSection
 import com.lateralnord.sonetlauncher.data.PlacedWidget
+import com.lateralnord.sonetlauncher.data.WelcomeStep
 import com.lateralnord.sonetlauncher.data.WidgetSlot
 import com.lateralnord.sonetlauncher.data.withNewFirstSection
 import com.lateralnord.sonetlauncher.system.DottedApp
@@ -136,6 +137,13 @@ import com.lateralnord.sonetlauncher.system.uninstallApp
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.withResumed
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 
 // Space below the last row: keeps it clear of the floating buttons, and away from the bottom
@@ -196,6 +204,13 @@ private fun Modifier.homeContent(folderShown: Boolean, fade: Float, shrink: Floa
 private const val HomeTraceAlpha = 0.3f
 private val HomeBlur = 16.dp
 
+/** The list item with the welcome message. */
+private const val WELCOME_KEY = "welcome"
+/** List items that are part of the entrance, by the start of their keys. */
+private val EntranceRowPrefixes = listOf("app:", "group:", "widget:")
+/** How long the app list must stay the same before the entrance starts. */
+private const val EntranceSettleMillis = 300L
+
 /** [openFolder] value for the list of hidden apps; group ids are UUIDs, so it can't clash. */
 private const val HIDDEN_APPS = "hidden-apps"
 
@@ -219,6 +234,10 @@ interface LauncherActions {
     fun placeInSlot(app: AppEntry, slot: Int)
     /** Takes [app] off its round button, back to where it was in the list. */
     fun removeFromSlots(app: AppEntry)
+    /** The new user's entrance has played; next is the welcome message. */
+    fun finishEntrance()
+    /** The user dismissed the welcome message. */
+    fun dismissWelcome()
     /** Saves the widgets as given, e.g. after one moved. */
     fun saveWidgets(widgets: List<PlacedWidget>)
     fun removeWidget(id: Int)
@@ -229,7 +248,7 @@ private sealed interface NameDialog {
     data class Rename(val groupId: String, val currentName: String) : NameDialog
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, FlowPreview::class)
 @Composable
 fun LauncherScreen(
     sections: AppSections,
@@ -251,6 +270,10 @@ fun LauncherScreen(
     // Binds and places a widget picked in the home screen's sheet; the activity runs that flow.
     onAddWidget: (AppWidgetProviderInfo, slot: String) -> Unit,
     homePressed: Flow<Unit>,
+    // For new users: the home screen's entrance, then a message at the end of the list.
+    welcomeStep: WelcomeStep,
+    // Whether the apps are loaded and in their places, so the entrance can start.
+    setUp: Boolean,
     // Opened from Android's settings: show the preferences, then call [onPreferencesOpened].
     preferencesRequested: Boolean,
     onPreferencesOpened: () -> Unit,
@@ -521,6 +544,31 @@ fun LauncherScreen(
     }
     LaunchedEffect(sheetWidgetSlot) { if (sheetWidgetSlot == null) sheetStartsExpanded = false }
 
+    val entrance = remember { Entrance(play = welcomeStep == WelcomeStep.Entrance) }
+    val entranceReady by rememberUpdatedState(setUp to sections)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(entrance) {
+        if (entrance.finished) return@LaunchedEffect
+        // Once the first-run setup has moved apps into their folders and sections, and it shows.
+        snapshotFlow { entranceReady }.debounce(EntranceSettleMillis).first { (ready, _) -> ready }
+        lifecycle.withResumed {}
+        val rows = listState.layoutInfo.visibleItemsInfo.map { it.key }.filter { key ->
+            key == WELCOME_KEY || EntranceRowPrefixes.any { (key as? String)?.startsWith(it) == true }
+        }
+        val buttons = entranceReady.second.buttons.asReversed().map { "button:" + it.key }
+        entrance.play(rows + buttons)
+        actions.finishEntrance()
+    }
+
+    // The welcome message: there until dismissed, and then the greeting for a little while.
+    val welcomed = remember { welcomeStep != WelcomeStep.Done }
+    var welcomeText by remember { mutableStateOf(if (welcomed) WelcomeText.Hint else WelcomeText.None) }
+    LaunchedEffect(welcomeText) {
+        if (welcomeText != WelcomeText.Greeting) return@LaunchedEffect
+        delay(GreetingMillis)
+        welcomeText = WelcomeText.None
+    }
+
     // A tick each time the dragged app moves over a new target.
     LaunchedEffect(drag.hovered) {
         if (drag.hovered != null) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -712,6 +760,7 @@ fun LauncherScreen(
                             onFrameBounds = { widgetFrames[widget.id] = it },
                             modifier = Modifier
                                 .animateItem()
+                                .entrance(entrance, "widget:${widget.id}")
                                 // Drawn above the rest of the list while dragged.
                                 .zIndex(if (widgetDragId == widget.id) 1f else 0f)
                                 .tracked(itemBounds, WidgetBoundsKeys.widget(widget.id)) {
@@ -838,6 +887,7 @@ fun LauncherScreen(
                             dimmed = isDragged && drag.moved,
                             modifier = Modifier
                                 .animateItem()
+                                .entrance(entrance, menuKey)
                                 .dropTarget(drag, DropTarget.App(app.key), edge = sectionTarget)
                                 .occupies(occupied, menuKey),
                         )
@@ -910,7 +960,7 @@ fun LauncherScreen(
                         ).joinToString(),
                         highlighted = drag.hovered == DropTarget.Group(group.id),
                         pressed = fingerDown && openMenu == menuKey,
-                        modifier = Modifier.animateItem().dropTarget(drag, DropTarget.Group(group.id)).occupies(occupied, menuKey),
+                        modifier = Modifier.animateItem().entrance(entrance, menuKey).dropTarget(drag, DropTarget.Group(group.id)).occupies(occupied, menuKey),
                     )
                 }
 
@@ -923,7 +973,20 @@ fun LauncherScreen(
                 item(key = WidgetBoundsKeys.LIST_END) {
                     Box(Modifier.fillMaxWidth().height(0.dp).tracked(itemBounds, WidgetBoundsKeys.LIST_END))
                 }
-
+                if (welcomed) {
+                    item(key = WELCOME_KEY) {
+                        WelcomeItem(
+                            text = welcomeText,
+                            style = wallpaperStyle,
+                            onDismiss = {
+                                // Saved first: the greeting isn't worth repeating.
+                                actions.dismissWelcome()
+                                welcomeText = WelcomeText.Greeting
+                            },
+                            modifier = Modifier.entrance(entrance, WELCOME_KEY),
+                        )
+                    }
+                }
             }
 
             // With no status bar to show notification icons, a bar in their place says there are some.
@@ -958,6 +1021,7 @@ fun LauncherScreen(
                     val target = DropTarget.Slot(slot)
                     val slotModifier = Modifier
                         .homeContent(folderShown, homeFade)
+                        .then(if (app == null) Modifier else Modifier.entrance(entrance, "button:" + app.key))
                         .dropTarget(drag, target)
                     if (app == null) {
                         EmptySlot(
@@ -1026,6 +1090,9 @@ fun LauncherScreen(
             if (dragged != null && drag.moved) {
                 DragGhost(dragged, pointer = { drag.pointer }, style = wallpaperStyle, iconSize = DragIconSize)
             }
+
+            // Nothing can be touched until the entrance is over.
+            if (!entrance.finished) Box(Modifier.matchParentSize().pointerInput(Unit) {})
         }
     }
 
