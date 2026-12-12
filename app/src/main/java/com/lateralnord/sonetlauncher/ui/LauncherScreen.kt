@@ -69,6 +69,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -82,6 +83,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -1007,6 +1009,8 @@ fun LauncherScreen(
             TopTapArea(
                 showBar = hideStatusBar && notificationDots && shadeHasNotifications,
                 showLowBattery = hideStatusBar && batteryLow,
+                // These take the focus too, but leave the top of the screen as it is.
+                ownPopupOpen = openMenu != null || nameDialog != null || openFolder != null,
                 style = wallpaperStyle,
                 darkText = contrast.darkText,
                 statusBarHeight = statusBarPadding.calculateTopPadding(),
@@ -1450,12 +1454,13 @@ private fun roundButtonColors(darkText: Boolean): Pair<Color, Color> {
  * icons, in the colour of the app list and centred over its icons ([iconCenter] from the screen's
  * edge, whether or not the list style shows them). With [showLowBattery], it says so on a pill
  * in the round buttons' colours, where the status bar has its battery icon, a little lower than
- * the bar.
+ * the bar. Both go away while something is over the home screen: see [uncovered].
  */
 @Composable
 private fun TopTapArea(
     showBar: Boolean,
     showLowBattery: Boolean,
+    ownPopupOpen: Boolean,
     style: RowStyle,
     darkText: Boolean,
     statusBarHeight: Dp,
@@ -1463,8 +1468,14 @@ private fun TopTapArea(
     iconCenter: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val alpha by animateFloatAsState(if (showBar) 1f else 0f, tween(200), label = "notificationBar")
+    val barAlpha by animateFloatAsState(if (showBar) 1f else 0f, tween(200), label = "notificationBar")
     val lowBatteryAlpha by animateFloatAsState(if (showLowBattery) 1f else 0f, tween(200), label = "lowBattery")
+    val uncovered = uncovered(ownPopupOpen)
+    fun GraphicsLayerScope.show(shown: Float) {
+        alpha = shown * uncovered.value
+        scaleX = CoveredScale + (1f - CoveredScale) * uncovered.value
+        scaleY = scaleX
+    }
     val label = stringResource(R.string.notification_dots)
     val hasNotifications = stringResource(R.string.a11y_has_notifications)
     val lowBattery = stringResource(R.string.low_battery)
@@ -1479,10 +1490,12 @@ private fun TopTapArea(
         val overlaps = to > from && from.toDp() < aligned + NotificationBarWidth && to.toDp() > aligned
         if (overlaps) to.toDp() + 8.dp else aligned
     }
-    // Likewise in the other corner, where the text ends in line with the round buttons.
+    // Likewise in the other corner, where the text ends in line with the round buttons, which are
+    // smaller with "Color icons".
+    val buttonInset = if (LocalColoredIcons.current) (RoundButtonSize - ColoredButtonSize) / 2 else 0.dp
     val end = with(LocalDensity.current) {
         val inCorner = to > from && from > screen * 3 / 4
-        if (inCorner) (screen - from).toDp() + 8.dp else RowHorizontalPadding - FabNudge
+        if (inCorner) (screen - from).toDp() + 8.dp else RowHorizontalPadding - FabNudge + buttonInset
     }
     val context = LocalContext.current
     Box(
@@ -1516,7 +1529,7 @@ private fun TopTapArea(
             Modifier
                 .padding(start = start, top = ((statusBarHeight - NotificationBarHeight) / 2).coerceAtLeast(0.dp))
                 .size(NotificationBarWidth, NotificationBarHeight)
-                .graphicsLayer { this.alpha = alpha }
+                .graphicsLayer { show(barAlpha) }
                 .background(style.text, CircleShape),
         )
         if (lowBatteryAlpha > 0f) {
@@ -1531,9 +1544,9 @@ private fun TopTapArea(
                     .padding(end = end, top = LowBatteryDrop)
                     .height(statusBarHeight)
                     .wrapContentHeight(unbounded = true)
-                    .graphicsLayer { this.alpha = lowBatteryAlpha }
+                    .graphicsLayer { show(lowBatteryAlpha) }
                     .background(fill, CircleShape)
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
                     // Said by the area as a whole.
                     .clearAndSetSemantics { },
             )
@@ -1541,8 +1554,34 @@ private fun TopTapArea(
     }
 }
 
+/**
+ * From 1 to 0 as something covers the home screen, and back a little after it's gone. Android
+ * doesn't tell apps that the notification shade is open, but the shade does take the focus from
+ * the home screen, as do other apps and the power menu. Sonet's own menus and dialogs
+ * ([ownPopupOpen]) do so too, but don't count.
+ */
+@Composable
+private fun uncovered(ownPopupOpen: Boolean): State<Float> {
+    val focused = LocalWindowInfo.current.isWindowFocused
+    var covered by remember { mutableStateOf(!focused) }
+    // Decided when the focus goes, not while it's away: a menu has closed slightly before the
+    // focus is back.
+    LaunchedEffect(focused) { covered = !focused && !ownPopupOpen }
+    return animateFloatAsState(
+        targetValue = if (covered) 0f else 1f,
+        animationSpec = if (covered) tween(CoverMillis) else tween(UncoverMillis, delayMillis = UncoverDelayMillis),
+        label = "uncovered",
+    )
+}
+
+private const val CoverMillis = 120
+private const val UncoverMillis = 350
+private const val UncoverDelayMillis = 450
+/** How small the bar and the pill get as they go away. */
+private const val CoveredScale = 0.9f
+
 /** How far below the status bar's middle the text sits, to clear the display's round corner. */
-private val LowBatteryDrop = 8.dp
+private val LowBatteryDrop = 10.dp
 private val NotificationBarWidth = 40.dp
 private val NotificationBarHeight = 6.dp
 // The least height for comfortable tapping (it stays within the empty space above the list).
