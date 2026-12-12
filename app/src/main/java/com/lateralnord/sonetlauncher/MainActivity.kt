@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
                 val notificationDots by viewModel.notificationDots.collectAsStateWithLifecycle()
                 val dottedApps by NotificationDots.apps.collectAsStateWithLifecycle()
                 val shadeHasNotifications by NotificationDots.shadeHasNotifications.collectAsStateWithLifecycle()
+                val preferencesRequested by PreferencesActivity.requested.collectAsStateWithLifecycle()
                 LaunchedEffect(hideStatusBar) { applyStatusBarVisibility() }
                 val widgets by viewModel.widgets.collectAsStateWithLifecycle()
                 LauncherScreen(
@@ -80,6 +81,8 @@ class MainActivity : ComponentActivity() {
                     widgetHost = viewModel.widgetHost,
                     onAddWidget = ::addWidget,
                     homePressed = homePressed,
+                    preferencesRequested = preferencesRequested,
+                    onPreferencesOpened = PreferencesActivity::handled,
                     actions = viewModel,
                 )
             }
@@ -187,6 +190,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // Going home to open the preferences isn't a press of Home, which would close them.
+        if (PreferencesActivity.requested.value) return
         if (isVisible && intent.hasCategory(Intent.CATEGORY_HOME)) homePressed.tryEmit(Unit)
     }
 

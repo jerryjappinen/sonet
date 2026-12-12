@@ -234,9 +234,12 @@ fun LauncherPreferencesSheet(
     // Null when no apps are hidden: then there's no Hidden apps pill.
     onShowHiddenApps: (() -> Unit)?,
     onDismiss: () -> Unit,
+    // Opens fully straight away.
+    startExpanded: Boolean = false,
 ) {
     PeekingSheet(
         onDismiss = onDismiss,
+        startExpanded = startExpanded,
         shape = RoundedCornerShape(topStart = SheetCornerRadius, topEnd = SheetCornerRadius),
     ) {
         // Widgets first, in rows that scroll sideways to the sheet's edges, set apart from the

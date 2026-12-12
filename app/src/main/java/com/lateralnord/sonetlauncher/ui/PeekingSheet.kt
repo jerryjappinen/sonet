@@ -84,6 +84,8 @@ interface PeekingSheetScope {
  * in between: it always settles at the nearest stop. Once fully open, dragging it down closes
  * it, without stopping part way again.
  *
+ * With [startExpanded] it opens fully straight away instead.
+ *
  * There's no dimming behind it. A tap above it, Back, or dragging it down closes it, and then
  * [onDismiss] is called.
  */
@@ -92,6 +94,7 @@ interface PeekingSheetScope {
 fun PeekingSheet(
     onDismiss: () -> Unit,
     shape: Shape,
+    startExpanded: Boolean = false,
     content: @Composable PeekingSheetScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -104,7 +107,7 @@ fun PeekingSheet(
     // From the sheet's top to where it first opens to.
     var peekHeight by remember { mutableFloatStateOf(Float.NaN) }
     // Once fully open, the sheet doesn't stop part way again.
-    var expandedOnce by remember { mutableStateOf(false) }
+    var expandedOnce by remember { mutableStateOf(startExpanded) }
     var shown by remember { mutableStateOf(false) }
     // What to do once the sheet has slid away: [onDismiss], or what [closeThen] was given.
     var afterClose by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -139,7 +142,7 @@ fun PeekingSheet(
 
         // The stops, wherever the sheet and its content are now.
         LaunchedEffect(fullHeight, sheetHeight, peekHeight, navigationBarHeight, expandedOnce) {
-            if (sheetHeight == 0 || peekHeight.isNaN()) return@LaunchedEffect
+            if (sheetHeight == 0 || (peekHeight.isNaN() && !expandedOnce)) return@LaunchedEffect
             val expandedAt = fullHeight - sheetHeight
             // The navigation bar covers the bottom of the sheet: show that much more.
             val peekAt = fullHeight - peekHeight - navigationBarHeight

@@ -51,6 +51,20 @@
             </intent-filter>
         </activity>
 
+        <!-- The settings button next to Sonet under Default apps in Android's settings. Only opens
+             the launcher preferences, so any app may start it. -->
+        <activity
+            android:name=".PreferencesActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <!-- Notification dots. Only runs if the user gives Sonet notification access, in Android's
              settings; only Android itself can connect to it. -->
         <service
