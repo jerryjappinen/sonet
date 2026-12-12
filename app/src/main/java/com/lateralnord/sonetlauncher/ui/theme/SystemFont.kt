@@ -43,12 +43,20 @@ private fun interfaceFontName(context: Context): String? {
 /** One of the rounded styles of Google Sans Flex on Pixels. */
 private const val ROUNDED_FONT = "variable-headline-small-emphasized"
 
-/** A step bolder than other fonts, as in Google's own rounded styles: it looks light otherwise. */
-private const val ROUNDED_EXTRA_WEIGHT = 100
+/**
+ * How bold the rounded font is for each weight. Regular text, such as app names, is a little
+ * bolder than in other fonts, as it looks light otherwise. Bold is also what Android's "Bold text"
+ * setting makes of the others.
+ */
+private fun roundedWeight(weight: FontWeight): Int = when (weight) {
+    FontWeight.Normal -> 450
+    FontWeight.Bold -> 800
+    else -> weight.weight
+}
 
 /** All of the font's settings, as any left out could go back to the font's own defaults. */
 private fun roundedSettings(weight: FontWeight) = FontVariation.Settings(
-    FontVariation.weight(weight.weight + ROUNDED_EXTRA_WEIGHT),
+    FontVariation.weight(roundedWeight(weight)),
     FontVariation.width(100f),
     FontVariation.grade(0),
     FontVariation.Setting("ROND", 100f),
