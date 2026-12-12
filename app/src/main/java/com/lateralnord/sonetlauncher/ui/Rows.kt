@@ -120,7 +120,8 @@ private const val NoIconTitleScale = 1.15f
 @Immutable
 data class RowStyle(
     val text: Color,
-    val secondaryText: Color,
+    /** Text buttons. */
+    val accent: Color,
     /** Notification dots. */
     val dot: Color,
     val titleSize: TextUnit,
@@ -130,7 +131,7 @@ data class RowStyle(
 
 /** The main list's style. [textShadow] adds a soft shadow behind the titles. */
 fun WallpaperContrast.rowStyle(textShadow: Shadow? = null) =
-    RowStyle(text, secondaryText, dot, MainListTitleSize, textShadow)
+    RowStyle(text, accent, dot, MainListTitleSize, textShadow)
 
 /**
  * Rows in popups (folders): names and icons in the same accent tones as the main list, picked
@@ -144,7 +145,7 @@ fun surfaceRowStyle(): RowStyle {
     val text = colorResource(if (dark) android.R.color.system_accent1_50 else android.R.color.system_accent1_900)
     return RowStyle(
         text = text,
-        secondaryText = text.copy(alpha = if (dark) 0.8f else 0.75f),
+        accent = MaterialTheme.colorScheme.primary,
         dot = colorResource(if (dark) android.R.color.system_accent3_200 else android.R.color.system_accent3_600).asDot(),
         titleSize = PopupTitleSize,
     )
@@ -165,7 +166,7 @@ private val IconStartPadding = 16.dp
  * click handler so a long press can stop the tap from firing.
  *
  * For screen readers and other assistive tech, which can't use the custom gestures:
- * is the long press (opening the menu), [accessibilityActions] stand in for dragging, and
+ * [accessibilityActions] stand in for dragging, and
  * [onClickLabel] and [stateDescription] describe the row. None of them shows on screen.
  */
 @Composable
