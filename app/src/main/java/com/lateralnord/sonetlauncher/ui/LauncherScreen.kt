@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.layout.onGloballyPositioned
 import com.lateralnord.sonetlauncher.data.BUTTON_SLOTS
@@ -160,6 +161,8 @@ private val AutoScrollEdge = 96.dp
 // folder is open: an app dragged in a folder only becomes a drag once it leaves the folder,
 // which then fades away.)
 private val SlotRevealDistance = 200.dp
+// How far below the status bar the trash is.
+private val TrashTopGap = 16.dp
 // How far past a folder popup's edge an app must be dragged to leave the folder.
 private val DragOutMargin = 24.dp
 private val FoldersGap = 24.dp
@@ -306,8 +309,12 @@ fun LauncherScreen(
     // Where on screen (y, in pixels) the open folder's row was when it was opened: the folder's
     // apps appear around there. Null (the hidden apps, opened from a menu): mid-screen.
     var folderAnchorY by rememberSaveable { mutableStateOf<Float?>(null) }
-    // Which main-list row ("app:<key>" / "group:<id>") has its long-press menu open.
+    // Which folder's row ("group:<id>") has its long-press menu open.
     var openMenu by remember { mutableStateOf<String?>(null) }
+    // The app just dropped on the trash, while its dialog is open.
+    var trashedApp by remember { mutableStateOf<AppEntry?>(null) }
+    // An app is being dragged inside the open folder; outside it, [drag] takes over.
+    var draggingInFolder by remember { mutableStateOf(false) }
     var nameDialog by remember { mutableStateOf<NameDialog?>(null) }
     var screenHeight by remember { mutableIntStateOf(0) }
     var screenWidth by remember { mutableIntStateOf(0) }
@@ -384,6 +391,7 @@ fun LauncherScreen(
     fun resetToTop() {
         openFolder = null
         openMenu = null
+        trashedApp = null
         nameDialog = null
         sheetWidgetSlot = null
         resizingWidget = null
@@ -411,6 +419,7 @@ fun LauncherScreen(
                 commitSections(sections.main.withNewSection(app, target.beforeDividerId, UUID.randomUUID().toString()))
             DropTarget.NewFirstSection ->
                 commitSections(sections.main.withNewFirstSection(app, UUID.randomUUID().toString()))
+            DropTarget.Trash -> trashedApp = app
             null -> Unit
         }
     }
@@ -444,6 +453,8 @@ fun LauncherScreen(
                 commitSections(sections.main.withNewFirstSection(app, UUID.randomUUID().toString()))
                 leave()
             }
+            // It stays in the folder unless the dialog then takes it out.
+            DropTarget.Trash -> trashedApp = app
             null -> leave()
         }
     }
@@ -457,12 +468,22 @@ fun LauncherScreen(
     fun onDropFromButton(app: AppEntry, target: DropTarget?) {
         when (target) {
             is DropTarget.Slot -> actions.placeInSlot(app, target.index)
+            // It stays on its button unless the dialog then takes it off.
+            DropTarget.Trash -> trashedApp = app
             null -> actions.removeFromSlots(app)
             else -> {
                 actions.removeFromSlots(app)
                 onDropFromFolder(app, groupId = null, target)
             }
         }
+    }
+
+    /** Hides [app], wherever it is, or brings it back if it's hidden. */
+    fun toggleHidden(app: AppEntry) {
+        val hide = sections.hidden.none { it.key == app.key }
+        // An app on a round button shows there even if it's hidden.
+        if (hide && sections.buttons.any { it.key == app.key }) actions.removeFromSlots(app)
+        actions.setHidden(app, hide)
     }
 
     // Screen-reader actions: what a sighted user does by dragging, for people who can't. They
@@ -495,6 +516,14 @@ fun LauncherScreen(
             }
         }
     }
+    /** What dropping [app] on the trash offers. */
+    fun trashActions(app: AppEntry) = listOf(
+        a11yAction(resources.getString(if (sections.hidden.any { it.key == app.key }) R.string.unhide_app else R.string.hide_app)) {
+            toggleHidden(app)
+        },
+        if (app.canUninstall) a11yAction(resources.getString(R.string.uninstall)) { uninstallApp(context, app) }
+        else a11yAction(resources.getString(R.string.app_info)) { openAppInfo(context, app) },
+    )
     /** For an app in the main list's section [sectionIndex] of [mainSections]. */
     fun mainAppActions(app: AppEntry, sectionIndex: Int, mainSections: List<MainSection>) = buildList {
         val alone = mainSections[sectionIndex].apps.size == 1
@@ -519,6 +548,7 @@ fun LauncherScreen(
             })
         }
         addAll(buttonActions(app) { onDrop(app, DropTarget.Slot(it)) })
+        addAll(trashActions(app))
         add(sheetAction())
     }
     /** For an app in the open folder [groupId] (null: the hidden apps). */
@@ -530,6 +560,7 @@ fun LauncherScreen(
             })
         }
         addAll(buttonActions(app) { onDropFromFolder(app, groupId, DropTarget.Slot(it)) })
+        addAll(trashActions(app))
     }
     /** For the round button in [slot] (0 is the bottom), showing [app]. */
     fun roundButtonActions(app: AppEntry, slot: Int) = buildList {
@@ -543,6 +574,7 @@ fun LauncherScreen(
         })
         if (slot < sections.buttons.lastIndex) moveTo(R.string.a11y_move_button_up, slot + 1)
         if (slot > 0) moveTo(R.string.a11y_move_button_down, slot - 1)
+        addAll(trashActions(app))
     }
 
     // Home while already home, or Back: close everything and return to the top.
@@ -608,8 +640,8 @@ fun LauncherScreen(
         val edge = with(density) { AutoScrollEdge.toPx() }
         while (isActive && (drag.moved || widgetDragMoved)) {
             val y = if (widgetDragMoved) widgetPointerY else drag.pointer.y
-            // Not while an app is held over the round buttons' slots, near the bottom edge.
-            val overButtons = !widgetDragMoved && buttonsArea.contains(drag.pointer)
+            // Not while an app is held over the round buttons' slots or the trash, near the edges.
+            val overButtons = !widgetDragMoved && (buttonsArea.contains(drag.pointer) || drag.hovered == DropTarget.Trash)
             val speed = when {
                 overButtons -> 0f
                 y < edge -> -(edge - y) / edge
@@ -643,13 +675,15 @@ fun LauncherScreen(
         else tween(FolderFadeInMillis, delayMillis = FolderFadeInDelayMillis),
         label = "homeFade",
     )
-    // The status bar goes away while a folder is open (the system animates it), and comes back
-    // afterwards unless "Status bar" is off, keeping it hidden anyway.
+    // An app or widget is being dragged, not just held.
+    val dragging = (drag.dragging != null && drag.moved) || draggingInFolder || widgetDragMoved
+    // The status bar goes away while something is dragged (the system animates it), and comes
+    // back afterwards unless "Status bar" is off, keeping it hidden anyway.
     val view = LocalView.current
-    LaunchedEffect(folderShown, hideStatusBar) {
+    LaunchedEffect(dragging, hideStatusBar) {
         val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
         val controller = WindowCompat.getInsetsController(window, view)
-        if (folderShown) controller.hide(WindowInsetsCompat.Type.statusBars())
+        if (dragging) controller.hide(WindowInsetsCompat.Type.statusBars())
         else if (!hideStatusBar) controller.show(WindowInsetsCompat.Type.statusBars())
     }
 
@@ -849,7 +883,7 @@ fun LauncherScreen(
                             val handle = if (isDragged) pinnable?.pin() else null
                             onDispose { handle?.release() }
                         }
-                        val menuKey = "app:" + app.key
+                        val rowKey = "app:" + app.key
                         ListRow(
                             title = app.name,
                             stateDescription = appState(app),
@@ -862,35 +896,14 @@ fun LauncherScreen(
                                 onLongPress = {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     drag.start(app, it, sectionTarget)
-                                    fingerDown = true
-                                    openMenu = menuKey
                                 },
-                                onDrag = {
-                                    drag.move(it)
-                                    // Moving turns the hold into a drag: the menu goes away.
-                                    if (drag.moved && openMenu == menuKey) openMenu = null
-                                },
-                                onRelease = {
-                                    // Dragged: drop it. Held still: the menu stays open.
-                                    fingerDown = false
-                                    drag.finish()?.let { (dropped, target) -> onDrop(dropped, target) }
-                                },
-                                onCancel = {
-                                    fingerDown = false
-                                    drag.cancel()
-                                    if (openMenu == menuKey) openMenu = null
-                                },
+                                onDrag = { drag.move(it) },
+                                // Dragged: drop it. Held still: nothing happens.
+                                onRelease = { drag.finish()?.let { (dropped, target) -> onDrop(dropped, target) } },
+                                onCancel = { drag.cancel() },
                             ),
-                            menuOpen = openMenu == menuKey,
-                            onDismissMenu = { openMenu = null },
-                            menu = {
-                                AppMenuItems(app, closeMenu = { openMenu = null }) {
-                                    MenuItem(R.string.hide_app) { openMenu = null; actions.setHidden(app, true) }
-                                }
-                            },
                             leading = { AppIcon(app) },
                             onClickLabel = stringResource(R.string.a11y_open),
-                            longClick = { openMenu = menuKey },
                             accessibilityActions = mainAppActions(app, sectionIndex, mainSections),
                             // Highlighted when another app hovers over it; held, it shrinks and fades a little.
                             highlighted = drag.hovered == DropTarget.App(app.key),
@@ -898,11 +911,11 @@ fun LauncherScreen(
                             dimmed = isDragged && drag.moved,
                             modifier = Modifier
                                 .animateItem()
-                                .entrance(entrance, menuKey)
+                                .entrance(entrance, rowKey)
                                 // All across the screen, so it's easy to hit.
                                 .dropTarget(drag, DropTarget.App(app.key), edge = sectionTarget),
                             // Beside the name is empty space, where a long press opens the sheet.
-                            contentModifier = Modifier.occupies(occupied, menuKey),
+                            contentModifier = Modifier.occupies(occupied, rowKey),
                         )
                     }
                 }
@@ -1009,9 +1022,9 @@ fun LauncherScreen(
             TopTapArea(
                 showBar = hideStatusBar && notificationDots && shadeHasNotifications,
                 showLowBattery = hideStatusBar && batteryLow,
-                covered = openFolder != null || (drag.dragging != null && drag.moved),
+                covered = openFolder != null || dragging,
                 // These take the focus too, but leave the top of the screen as it is.
-                ownPopupOpen = openMenu != null || nameDialog != null,
+                ownPopupOpen = openMenu != null || nameDialog != null || trashedApp != null,
                 style = wallpaperStyle,
                 darkText = contrast.darkText,
                 statusBarHeight = statusBarPadding.calculateTopPadding(),
@@ -1101,11 +1114,30 @@ fun LauncherScreen(
                     fingerDown = false
                     openFolder = null
                 },
-                actions = actions,
                 drag = drag,
                 onDropOut = ::onDropFromFolder,
                 appActions = { app -> folderAppActions(app, openFolder.takeIf { it != HIDDEN_APPS }) },
+                onDraggingInside = { draggingInFolder = it },
             )
+
+            // Where a dragged app can be dropped to hide or uninstall it: above an open folder
+            // too, and in line with the round buttons.
+            EmptySlot(
+                visible = appDragged || draggingInFolder,
+                highlighted = drag.hovered == DropTarget.Trash,
+                color = wallpaperStyle.text,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = statusBarPadding.calculateTopPadding() + TrashTopGap, end = RowHorizontalPadding - FabNudge)
+                    .dropTarget(drag, DropTarget.Trash),
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_trash),
+                    contentDescription = null,
+                    modifier = Modifier.size(RoundButtonIconSize),
+                    colorFilter = ColorFilter.tint(wallpaperStyle.text),
+                )
+            }
 
             // Where a dragged widget would land: a line in the gap.
             val dropLineY = widgetDrop?.second
@@ -1161,6 +1193,17 @@ fun LauncherScreen(
         }
     }
 
+    trashedApp?.let { app ->
+        TrashDialog(
+            app = app,
+            hidden = sections.hidden.any { it.key == app.key },
+            onToggleHidden = { trashedApp = null; toggleHidden(app) },
+            onUninstall = { trashedApp = null; uninstallApp(context, app) },
+            onAppInfo = { trashedApp = null; openAppInfo(context, app) },
+            onDismiss = { trashedApp = null },
+        )
+    }
+
     when (val dialog = nameDialog) {
         is NameDialog.Create -> GroupNameDialog(
             title = stringResource(R.string.new_group_title),
@@ -1191,11 +1234,12 @@ private fun FolderPopupHost(
     onClose: () -> Unit,
     onLongPressEmptySpace: () -> Unit,
     onLongPressEnd: () -> Unit,
-    actions: LauncherActions,
     drag: DragState,
     onDropOut: (app: AppEntry, groupId: String?, target: DropTarget?) -> Unit,
     // Screen-reader actions for an app in the folder (see folderAppActions).
     appActions: (AppEntry) -> List<CustomAccessibilityAction>,
+    // Whether an app is being dragged and is still inside the folder.
+    onDraggingInside: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -1213,9 +1257,7 @@ private fun FolderPopupHost(
     val folderId = shownFolder ?: return
     if (apps.isEmpty()) return
 
-    var openMenu by remember(folderId) { mutableStateOf<String?>(null) }
     val occupied = remember(folderId) { OccupiedAreas() }
-    var fingerDown by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf(Rect.Zero) }
     // Where the held app was pressed, and whether it has been dragged out of the panel.
     var pressedAt by remember { mutableStateOf(Offset.Zero) }
@@ -1225,7 +1267,10 @@ private fun FolderPopupHost(
     var heldApp by remember(folderId) { mutableStateOf<AppEntry?>(null) }
     var fingerAt by remember { mutableStateOf(Offset.Zero) }
     var movedInside by remember(folderId) { mutableStateOf(false) }
-    val menuCloseDistance = with(density) { 16.dp.toPx() }
+    val dragDistance = with(density) { 16.dp.toPx() }
+    val draggingInside = heldApp != null && movedInside && !draggedOut
+    LaunchedEffect(draggingInside) { onDraggingInside(draggingInside) }
+    DisposableEffect(Unit) { onDispose { onDraggingInside(false) } }
     val outMargin = with(density) { DragOutMargin.toPx() }
     // Settles into place from the folder's row as the home screen shrinks away behind it, and
     // the reverse on closing.
@@ -1249,7 +1294,6 @@ private fun FolderPopupHost(
         modifier = Modifier.longPressOnEmptySpace(occupied, onLongPress = { onLongPressEmptySpace() }, onEnd = onLongPressEnd),
     ) { app ->
         CompositionLocalProvider(
-            LocalMenuFingerDown provides fingerDown,
             // Hidden apps stay out of the way: no dots.
             LocalDottedApps provides if (isHidden) emptySet() else LocalDottedApps.current,
         ) {
@@ -1260,16 +1304,14 @@ private fun FolderPopupHost(
                 trailing = { AppMark(app, style) },
                 style = style,
                 onClick = { onClose(); launchApp(context, app) },
-                // Hold for the menu; drag clearly out of the panel to take the app out of the
-                // folder. The panel then fades away and the drag carries on in the main list,
+                // Hold, then drag clearly out of the panel (or onto the trash, which may be over
+                // it) to take the app out of the folder. The panel then fades away and the drag carries on in the main list,
                 // dropping just as a main-list app would. A hidden app is unhidden by the drop.
                 gestures = run {
                     Modifier.longPressDrag(
                         key = app.key,
                         onLongPress = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            fingerDown = true
-                            openMenu = app.key
                             pressedAt = it
                             fingerAt = it
                             heldApp = app
@@ -1278,13 +1320,10 @@ private fun FolderPopupHost(
                         onDrag = {
                             fingerAt = it
                             if (!draggedOut) {
-                                if (!movedInside && (it - pressedAt).getDistance() > menuCloseDistance) {
-                                    movedInside = true
-                                    if (openMenu == app.key) openMenu = null
-                                }
-                                if (!panel.inflate(outMargin).contains(it)) {
+                                if (!movedInside && (it - pressedAt).getDistance() > dragDistance) movedInside = true
+                                val overTrash = movedInside && drag.boundsOf(DropTarget.Trash)?.contains(it) == true
+                                if (overTrash || !panel.inflate(outMargin).contains(it)) {
                                     draggedOut = true
-                                    openMenu = null
                                     haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                                     drag.start(app, pressedAt, section = null)
                                 }
@@ -1292,7 +1331,6 @@ private fun FolderPopupHost(
                             if (draggedOut) drag.move(it)
                         },
                         onRelease = {
-                            fingerDown = false
                             heldApp = null
                             movedInside = false
                             if (draggedOut) {
@@ -1303,29 +1341,15 @@ private fun FolderPopupHost(
                             }
                         },
                         onCancel = {
-                            fingerDown = false
                             heldApp = null
                             movedInside = false
                             if (draggedOut) drag.cancel()
                             draggedOut = false
-                            if (openMenu == app.key) openMenu = null
                         },
                     )
                 },
-                menuOpen = openMenu == app.key,
-                onDismissMenu = { openMenu = null },
-                menu = {
-                    AppMenuItems(app, closeMenu = { openMenu = null }) {
-                        if (isHidden) {
-                            MenuItem(R.string.unhide_app) { openMenu = null; actions.setHidden(app, false) }
-                        } else {
-                            MenuItem(R.string.hide_app) { openMenu = null; actions.setHidden(app, true) }
-                        }
-                    }
-                },
                 leading = { AppIcon(app) },
                 onClickLabel = stringResource(R.string.a11y_open),
-                longClick = { openMenu = app.key },
                 accessibilityActions = appActions(app),
                 // Like the main list: shrinks and fades a little while held, fades more once dragged.
                 pressed = heldApp?.key == app.key && !movedInside,
@@ -1354,17 +1378,6 @@ private fun MenuItem(label: Int, enabled: Boolean = true, onClick: () -> Unit) {
         enabled = enabled,
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
     )
-}
-
-/** An app's long-press menu: App info, then [hideItem] (hide or unhide), then Uninstall. */
-@Composable
-private fun AppMenuItems(app: AppEntry, closeMenu: () -> Unit, hideItem: @Composable () -> Unit) {
-    val context = LocalContext.current
-    MenuItem(R.string.app_info) { closeMenu(); openAppInfo(context, app) }
-    hideItem()
-    if (app.canUninstall) {
-        MenuItem(R.string.uninstall) { closeMenu(); uninstallApp(context, app) }
-    }
 }
 
 /**
@@ -1561,7 +1574,7 @@ private fun TopTapArea(
 
 /**
  * From 1 to 0 as something covers the home screen, and back a little after it's gone: an open
- * folder or a dragged app ([covered]), or anything that isn't part of the home screen. Android
+ * folder or a dragged app or widget ([covered]), or anything that isn't part of the home screen. Android
  * doesn't tell apps that the notification shade is open, but the shade does take the focus from
  * the home screen, as do other apps and the power menu. Sonet's own menus and dialogs
  * ([ownPopupOpen]) do so too, but don't count.
@@ -1595,12 +1608,18 @@ private val NotificationBarHeight = 6.dp
 private val MinTouchHeight = 48.dp
 
 /**
- * A free slot for a round button, shown while an app is dragged near the corner ([visible]):
- * an outline in the list's text colour, filled in faintly while the app is over it
- * ([highlighted]).
+ * A round place to drop an app, shown while one is dragged ([visible]): a free slot for a round
+ * button, or the trash. An outline in the list's text colour, filled in faintly while the app is
+ * over it ([highlighted]), with [content] inside.
  */
 @Composable
-private fun EmptySlot(visible: Boolean, highlighted: Boolean, color: Color, modifier: Modifier = Modifier) {
+private fun EmptySlot(
+    visible: Boolean,
+    highlighted: Boolean,
+    color: Color,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit = {},
+) {
     val alpha by animateFloatAsState(if (visible) 1f else 0f, label = "slotAlpha")
     val scale by animateFloatAsState(if (highlighted) SlotHoverScale else 1f, label = "slotScale")
     Box(
@@ -1610,7 +1629,8 @@ private fun EmptySlot(visible: Boolean, highlighted: Boolean, color: Color, modi
             .clip(CircleShape)
             .background(if (highlighted) color.copy(alpha = 0.25f) else Color.Transparent)
             .border(1.5.dp, color.copy(alpha = 0.7f), CircleShape),
-    )
+        contentAlignment = Alignment.Center,
+    ) { content() }
 }
 
 // How much a slot grows while a dragged app is over it.

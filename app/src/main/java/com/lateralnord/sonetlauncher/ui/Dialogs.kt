@@ -79,7 +79,13 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.heading
+import androidx.compose.material3.Surface
+import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.BasicAlertDialog
 import com.lateralnord.sonetlauncher.R
+import com.lateralnord.sonetlauncher.ui.theme.popupContainer
 import com.lateralnord.sonetlauncher.data.AppEntry
 
 /**
@@ -182,6 +188,7 @@ fun GroupNameDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.popupContainer,
         title = { Text(title) },
         text = {
             OutlinedTextField(
@@ -203,6 +210,61 @@ fun GroupNameDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
+    )
+}
+
+/**
+ * What to do with [app], just dropped on the trash: hide it (or, if it's [hidden], bring it back)
+ * or uninstall it. If it can't be uninstalled, a note at the bottom says so, and the system's App
+ * info, which may have more to offer, such as disabling it, takes the place of uninstalling.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TrashDialog(
+    app: AppEntry,
+    hidden: Boolean,
+    onToggleHidden: () -> Unit,
+    onUninstall: () -> Unit,
+    onAppInfo: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    BasicAlertDialog(onDismissRequest = onDismiss) {
+        Surface(shape = AlertDialogDefaults.shape, color = MaterialTheme.colorScheme.popupContainer) {
+            Column(Modifier.padding(top = 24.dp, bottom = 12.dp)) {
+                Text(
+                    app.name,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = AlertDialogDefaults.titleContentColor,
+                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp).semantics { heading() },
+                )
+                DialogOption(if (hidden) R.string.unhide_app else R.string.hide_app, onToggleHidden)
+                if (app.canUninstall) {
+                    DialogOption(R.string.uninstall, onUninstall)
+                } else {
+                    DialogOption(R.string.app_info, onAppInfo)
+                    Text(
+                        stringResource(R.string.cannot_uninstall),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 12.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** One of the choices in a dialog, across its whole width. */
+@Composable
+private fun DialogOption(label: Int, onClick: () -> Unit) {
+    Text(
+        stringResource(label),
+        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 20.sp, lineHeight = 26.sp),
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 24.dp, vertical = 13.dp),
     )
 }
 

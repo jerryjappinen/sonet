@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.ComponentCallbacks
 import android.content.ComponentName
 import android.content.Context
+import android.app.admin.DevicePolicyManager
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
@@ -194,7 +195,7 @@ class AppRepository(
             inMoreByDefault = info.componentName.packageName in DefaultApps.MORE_PACKAGES ||
                 (isSystem && !isUpdated && info.componentName.packageName !in essentials),
             // A system app stays on the phone: at most its updates can be uninstalled.
-            canUninstall = !isSystem && mayUninstall,
+            canUninstall = !isSystem && mayUninstall && !uninstallBlocked(info.componentName.packageName, profile.user),
             paused = profile.paused || flags and ApplicationInfo.FLAG_SUSPENDED != 0,
         )
     }
@@ -236,6 +237,14 @@ class AppRepository(
         return !restrictions.getBoolean(UserManager.DISALLOW_UNINSTALL_APPS) &&
             !restrictions.getBoolean(UserManager.DISALLOW_APPS_CONTROL)
     }
+
+    /**
+     * Whether an admin keeps this one app from being uninstalled. Android only tells about
+     * Sonet's own profile; for an app in another, its uninstall screen says so instead.
+     */
+    private fun uninstallBlocked(packageName: String, user: UserHandle): Boolean = user == ownUser && runCatching {
+        context.getSystemService(DevicePolicyManager::class.java).isUninstallBlocked(null, packageName)
+    }.getOrDefault(false)
 
     /** Whether the app with [key] is installed in its profile at all (it may still be disabled). */
     fun isInstalled(key: String): Boolean {

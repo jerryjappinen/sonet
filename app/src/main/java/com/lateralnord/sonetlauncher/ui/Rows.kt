@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import com.lateralnord.sonetlauncher.R
+import com.lateralnord.sonetlauncher.ui.theme.popupContainer
 import com.lateralnord.sonetlauncher.data.ProfileKind
 import androidx.core.graphics.drawable.toDrawable
 import android.graphics.drawable.AdaptiveIconDrawable
@@ -177,7 +178,8 @@ private val IconStartPadding = 16.dp
  * One line in a list: [leading] icon, [title]. Only those can be touched, with some room around
  * them; the rest of the line is empty space. [contentModifier] is for the part that can be
  * touched, and [modifier] for the whole line. [gestures] goes *after* the
- * click handler so a long press can stop the tap from firing. [menu] is the long-press menu.
+ * click handler so a long press can stop the tap from firing. [menu] is the long-press menu,
+ * if there is one.
  *
  * For screen readers and other assistive tech, which can't use the custom gestures: [longClick]
  * is the long press (opening the menu), [accessibilityActions] stand in for dragging, and
@@ -189,11 +191,11 @@ fun ListRow(
     style: RowStyle,
     onClick: () -> Unit,
     gestures: Modifier,
-    menuOpen: Boolean,
-    onDismissMenu: () -> Unit,
-    menu: @Composable ColumnScope.() -> Unit,
     leading: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    menuOpen: Boolean = false,
+    onDismissMenu: () -> Unit = {},
+    menu: (@Composable ColumnScope.() -> Unit)? = null,
     contentModifier: Modifier = Modifier,
     highlighted: Boolean = false,
     dimmed: Boolean = false,
@@ -276,7 +278,7 @@ fun ListRow(
             )
             trailing()
         }
-        MenuAtPress(press, expanded = menuOpen, onDismiss = onDismissMenu, content = menu)
+        if (menu != null) MenuAtPress(press, expanded = menuOpen, onDismiss = onDismissMenu, content = menu)
     }
 }
 
@@ -289,7 +291,7 @@ fun ListRow(
  */
 val LocalMenuFingerDown = compositionLocalOf { false }
 
-/** The long-press menu used throughout: app, folder and widget rows. */
+/** The menu from a long press on a folder's row. */
 @Composable
 fun LongPressMenu(
     expanded: Boolean,
@@ -300,7 +302,7 @@ fun LongPressMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(16.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor = MaterialTheme.colorScheme.popupContainer,
         properties = PopupProperties(focusable = !LocalMenuFingerDown.current),
         content = content,
     )

@@ -94,9 +94,9 @@ internal fun entranceFades(count: Int): List<EntranceFade> {
 
 internal const val SlowingParts = 20
 private const val FirstDelayMillis = 175
-private const val DelayGrowthMillis = 22
+private const val DelayGrowthMillis = 28
 private const val FirstFadeMillis = 500
-private const val FadeGrowthMillis = 38
+private const val FadeGrowthMillis = 48
 
 /** What the welcome at the end of the list says. */
 enum class WelcomeText { Hint, Greeting, None }

@@ -1,0 +1,13 @@
+<!-- Where a dragged app can be dropped to hide or uninstall it: a trash can, in lines. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M4,6.5H20M9,6.5V5A1.5,1.5 0,0 1,10.5 3.5H13.5A1.5,1.5 0,0 1,15 5V6.5M6,6.5L6.8,18.6A2,2 0,0 0,8.8 20.5H15.2A2,2 0,0 0,17.2 18.6L18,6.5M10,10.5V16.5M14,10.5V16.5"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.75" />
+</vector>
