@@ -14,12 +14,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lateralnord.sonetlauncher.data.WidgetSlot
 import com.lateralnord.sonetlauncher.system.NotificationDots
+import com.lateralnord.sonetlauncher.system.batteryLow
 import com.lateralnord.sonetlauncher.ui.LauncherScreen
 import com.lateralnord.sonetlauncher.ui.theme.SonetTheme
 import kotlinx.coroutines.channels.BufferOverflow
@@ -65,6 +67,7 @@ class MainActivity : ComponentActivity() {
                 val notificationDots by viewModel.notificationDots.collectAsStateWithLifecycle()
                 val dottedApps by NotificationDots.apps.collectAsStateWithLifecycle()
                 val shadeHasNotifications by NotificationDots.shadeHasNotifications.collectAsStateWithLifecycle()
+                val batteryLow by remember { batteryLow(applicationContext) }.collectAsStateWithLifecycle(false)
                 val preferencesRequested by PreferencesActivity.requested.collectAsStateWithLifecycle()
                 val welcomeStep by viewModel.welcomeStep.collectAsStateWithLifecycle()
                 val setUp by viewModel.setUp.collectAsStateWithLifecycle()
@@ -79,6 +82,7 @@ class MainActivity : ComponentActivity() {
                     notificationDots = notificationDots,
                     dottedApps = dottedApps,
                     shadeHasNotifications = shadeHasNotifications,
+                    batteryLow = batteryLow,
                     widgets = widgets,
                     widgetHost = viewModel.widgetHost,
                     onAddWidget = ::addWidget,

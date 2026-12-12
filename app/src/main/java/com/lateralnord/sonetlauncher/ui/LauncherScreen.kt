@@ -50,6 +50,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
@@ -265,6 +266,8 @@ fun LauncherScreen(
     dottedApps: Set<DottedApp>,
     // Whether there's anything in the notification shade.
     shadeHasNotifications: Boolean,
+    // Whether the battery is low, as far as Android is concerned.
+    batteryLow: Boolean,
     widgets: List<PlacedWidget>,
     widgetHost: WidgetHost,
     // Binds and places a widget picked in the home screen's sheet; the activity runs that flow.
@@ -989,11 +992,17 @@ fun LauncherScreen(
                 }
             }
 
-            // With no status bar to show notification icons, a bar in their place says there are some.
-            NotificationBar(
-                visible = hideStatusBar && notificationDots && shadeHasNotifications,
+            // The top of the screen opens the notification shade. With no status bar to show
+            // notification and battery icons, a bar says there are notifications, and a text that
+            // the battery is low.
+            TopTapArea(
+                showBar = hideStatusBar && notificationDots && shadeHasNotifications,
+                showLowBattery = hideStatusBar && batteryLow,
                 style = wallpaperStyle,
+                darkText = contrast.darkText,
                 statusBarHeight = statusBarPadding.calculateTopPadding(),
+                statusBarShown = !hideStatusBar,
+                iconCenter = sideInset + RowHorizontalPadding + IconSize / 2,
                 modifier = Modifier.align(Alignment.TopStart).homeContent(folderShown, homeFade),
             )
 
@@ -1350,8 +1359,7 @@ private fun AppButton(
 ) {
     val scale by animateFloatAsState(if (highlighted) SlotHoverScale else 1f, label = "buttonScale")
     val alpha by animateFloatAsState(if (dimmed) 0.4f else 1f, label = "buttonAlpha")
-    val fill = colorResource(if (darkText) android.R.color.system_accent1_900 else android.R.color.system_accent1_100)
-    val content = colorResource(if (darkText) android.R.color.system_accent1_100 else android.R.color.system_accent1_900)
+    val (fill, content) = roundButtonColors(darkText)
     // With "Color icons" the app's whole icon, background and all, is the button: smaller,
     // in the system's icon shape, centred in the button's place so the slots still line up.
     // Otherwise its glyph sits on a round button.
@@ -1401,37 +1409,66 @@ private fun AppButton(
     }
 }
 
+/** A round button's fill and what's on it, going with the list's [darkText]. */
+@Composable
+private fun roundButtonColors(darkText: Boolean): Pair<Color, Color> {
+    val dark = colorResource(android.R.color.system_accent1_900)
+    val light = colorResource(android.R.color.system_accent1_100)
+    return if (darkText) dark to light else light to dark
+}
+
 /**
- * A small rounded bar where the status bar has its clock and notification icons: like a
- * notification dot next to an app's name, but [NotificationBarStretch] times as wide. Tapping it,
- * or anywhere near it up to the screen's corner, opens the notification shade, as does swiping
- * down from there (which the list under it would otherwise see to).
+ * The top of the screen: tapping it opens the notification shade, as does swiping down from there
+ * (which the list under it would otherwise see to).
+ *
+ * With [showBar], there's a small rounded bar where the status bar has its clock and notification
+ * icons, in the colour of the app list and centred over its icons ([iconCenter] from the screen's
+ * edge, whether or not the list style shows them). With [showLowBattery], it says so on a pill
+ * in the round buttons' colours, where the status bar has its battery icon, a little lower than
+ * the bar.
  */
 @Composable
-private fun NotificationBar(visible: Boolean, style: RowStyle, statusBarHeight: Dp, modifier: Modifier = Modifier) {
-    val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(200), label = "notificationBar")
-    if (alpha == 0f) return
-    val label = stringResource(R.string.a11y_has_notifications)
-    val height = titleDotSize(style)
-    val width = height * NotificationBarStretch
+private fun TopTapArea(
+    showBar: Boolean,
+    showLowBattery: Boolean,
+    style: RowStyle,
+    darkText: Boolean,
+    statusBarHeight: Dp,
+    statusBarShown: Boolean,
+    iconCenter: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val alpha by animateFloatAsState(if (showBar) 1f else 0f, tween(200), label = "notificationBar")
+    val lowBatteryAlpha by animateFloatAsState(if (showLowBattery) 1f else 0f, tween(200), label = "lowBattery")
+    val label = stringResource(R.string.notification_dots)
+    val hasNotifications = stringResource(R.string.a11y_has_notifications)
+    val lowBattery = stringResource(R.string.low_battery)
+    val aligned = iconCenter - NotificationBarWidth / 2
     // A camera in that corner: start after it, as the clock does.
     val cutout = LocalView.current.rootWindowInsets?.displayCutout?.boundingRectTop
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val screen = LocalWindowInfo.current.containerSize.width
+    val from = cutout?.let { if (rtl) screen - it.right else it.left } ?: 0
+    val to = cutout?.let { if (rtl) screen - it.left else it.right } ?: 0
     val start = with(LocalDensity.current) {
-        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-        val screen = LocalWindowInfo.current.containerSize.width
-        val from = cutout?.let { if (rtl) screen - it.right else it.left } ?: 0
-        val to = cutout?.let { if (rtl) screen - it.left else it.right } ?: 0
-        val overlaps = to > from && from.toDp() < NotificationBarStart + width && to.toDp() > NotificationBarStart
-        if (overlaps) to.toDp() + 8.dp else NotificationBarStart
+        val overlaps = to > from && from.toDp() < aligned + NotificationBarWidth && to.toDp() > aligned
+        if (overlaps) to.toDp() + 8.dp else aligned
+    }
+    // Likewise in the other corner, where the text ends in line with the round buttons.
+    val end = with(LocalDensity.current) {
+        val inCorner = to > from && from > screen * 3 / 4
+        if (inCorner) (screen - from).toDp() + 8.dp else RowHorizontalPadding - FabNudge
     }
     val context = LocalContext.current
     Box(
         modifier
-            .size(start + width + NotificationBarTouchMargin, maxOf(statusBarHeight, MinTouchHeight))
+            .fillMaxWidth()
+            // Android keeps taps on the status bar to itself, so with it there, the area goes on
+            // below it, through the empty space above the list.
+            .height(if (statusBarShown) statusBarHeight + ListTopGap else maxOf(statusBarHeight, MinTouchHeight))
             .clickable(
                 interactionSource = null,
                 indication = null,
-                enabled = visible,
                 onClickLabel = stringResource(R.string.a11y_open),
                 role = Role.Button,
             ) { expandNotificationShade(context) }
@@ -1444,25 +1481,47 @@ private fun NotificationBar(visible: Boolean, style: RowStyle, statusBarHeight: 
                     }
                 }
             }
-            .semantics { contentDescription = label },
+            .semantics {
+                contentDescription = label
+                val states = listOfNotNull(hasNotifications.takeIf { showBar }, lowBattery.takeIf { showLowBattery })
+                if (states.isNotEmpty()) stateDescription = states.joinToString()
+            },
     ) {
         Box(
             Modifier
-                .padding(start = start, top = ((statusBarHeight - height) / 2).coerceAtLeast(0.dp))
-                .size(width, height)
+                .padding(start = start, top = ((statusBarHeight - NotificationBarHeight) / 2).coerceAtLeast(0.dp))
+                .size(NotificationBarWidth, NotificationBarHeight)
                 .graphicsLayer { this.alpha = alpha }
-                .background(style.dot, CircleShape),
+                .background(style.text, CircleShape),
         )
+        if (lowBatteryAlpha > 0f) {
+            val (fill, content) = roundButtonColors(darkText)
+            Text(
+                lowBattery,
+                color = content,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = end, top = LowBatteryDrop)
+                    .height(statusBarHeight)
+                    .wrapContentHeight(unbounded = true)
+                    .graphicsLayer { this.alpha = lowBatteryAlpha }
+                    .background(fill, CircleShape)
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    // Said by the area as a whole.
+                    .clearAndSetSemantics { },
+            )
+        }
     }
 }
 
-private const val NotificationBarStretch = 6
-// How far past the bar's end a tap still counts, and the least height for comfortable tapping
-// (it stays within the empty space above the list).
-private val NotificationBarTouchMargin = 24.dp
+/** How far below the status bar's middle the text sits, to clear the display's round corner. */
+private val LowBatteryDrop = 8.dp
+private val NotificationBarWidth = 40.dp
+private val NotificationBarHeight = 6.dp
+// The least height for comfortable tapping (it stays within the empty space above the list).
 private val MinTouchHeight = 48.dp
-/** About where the clock starts: Android doesn't say exactly, and it differs between phones. */
-private val NotificationBarStart = 24.dp
 
 /**
  * A free slot for a round button, shown while an app is dragged near the corner ([visible]):

@@ -461,7 +461,7 @@ private fun Modifier.titleDot(shown: Boolean, style: RowStyle): Modifier {
 
 /** How big the dot next to a row's title is: it grows with the title, within the gap it fits in. */
 @Composable
-fun titleDotSize(style: RowStyle): Dp {
+private fun titleDotSize(style: RowStyle): Dp {
     val fontSize = rowTitleStyle(style.titleSize).fontSize
     return with(LocalDensity.current) { (fontSize * TitleDotScale).toDp() }.coerceAtMost(TitleMarkGap)
 }
