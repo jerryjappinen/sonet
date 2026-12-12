@@ -1317,7 +1317,7 @@ private fun FolderPopupHost(
 @Composable
 private fun MenuItem(label: Int, enabled: Boolean = true, onClick: () -> Unit) {
     DropdownMenuItem(
-        text = { Text(stringResource(label), style = MenuItemTextStyle) },
+        text = { Text(stringResource(label), style = MenuItemTextStyle.copy(fontFamily = MaterialTheme.typography.bodyLarge.fontFamily)) },
         onClick = onClick,
         enabled = enabled,
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
