@@ -303,11 +303,11 @@ fun LauncherPreferencesSheet(
                         onCheckedChange = onStrongOverlayChange,
                     )
                     // Elsewhere: the system settings that change how the home screen looks, then the
-                    // hidden apps. Pills like the settings (never "on").
-                    PillButton(stringResource(R.string.change_wallpaper), onChangeWallpaper)
-                    PillButton(stringResource(R.string.change_font_size), onChangeFontSize)
+                    // hidden apps. Pills like the settings (never "on"), the last without a background.
+                    PillButton(stringResource(R.string.change_wallpaper), onClick = onChangeWallpaper)
+                    PillButton(stringResource(R.string.change_font_size), onClick = onChangeFontSize)
                     onShowHiddenApps?.let { show ->
-                        PillButton(stringResource(R.string.hidden_apps)) { closeThen(show) }
+                        PillButton(stringResource(R.string.hidden_apps), plain = true) { closeThen(show) }
                     }
                 }
             }
@@ -389,11 +389,15 @@ private fun PillToggle(label: String, checked: Boolean, onCheckedChange: (Boolea
     interaction = Modifier.toggleable(value = checked, onValueChange = onCheckedChange, role = Role.Switch),
 )
 
-/** Opens something elsewhere (a system settings screen): a pill that's always "off". */
+/**
+ * Opens something elsewhere (a system settings screen): a pill that's always "off". [plain]:
+ * just the label, without a background.
+ */
 @Composable
-private fun PillButton(label: String, onClick: () -> Unit) = Pill(
+private fun PillButton(label: String, plain: Boolean = false, onClick: () -> Unit) = Pill(
     label = label,
     on = false,
+    plain = plain,
     interaction = Modifier.clickable(role = Role.Button, onClick = onClick),
 )
 
@@ -402,16 +406,16 @@ private fun PillButton(label: String, onClick: () -> Unit) = Pill(
  * (its tap handling) goes inside the pill's shape, so the ripple is clipped to it.
  */
 @Composable
-private fun Pill(label: String, on: Boolean, interaction: Modifier) = Pill(on, interaction) { color ->
+private fun Pill(label: String, on: Boolean, interaction: Modifier, plain: Boolean = false) = Pill(on, interaction, plain) { color ->
     Text(label, style = MaterialTheme.typography.labelLarge, color = color, maxLines = 1)
 }
 
 /**
  * A pill with any [content], given the colour to draw it in. [modifier] goes inside the pill's
- * shape (for tap handling, so the ripple is clipped to it).
+ * shape (for tap handling, so the ripple is clipped to it). [plain] leaves out the background.
  */
 @Composable
-private fun Pill(on: Boolean, modifier: Modifier = Modifier, content: @Composable (Color) -> Unit) {
+private fun Pill(on: Boolean, modifier: Modifier = Modifier, plain: Boolean = false, content: @Composable (Color) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val container by animateColorAsState(if (on) colors.primary else colors.surfaceContainerHighest, label = "pill")
     val contentColor by animateColorAsState(if (on) colors.onPrimary else colors.onSurfaceVariant, label = "pillLabel")
@@ -419,7 +423,7 @@ private fun Pill(on: Boolean, modifier: Modifier = Modifier, content: @Composabl
         modifier = Modifier
             .heightIn(min = 36.dp)
             .clip(CircleShape)
-            .background(container)
+            .then(if (plain) Modifier else Modifier.background(container))
             .then(modifier)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,

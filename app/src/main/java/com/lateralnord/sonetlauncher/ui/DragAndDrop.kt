@@ -67,19 +67,14 @@ class DragState(private val moveThresholdPx: Float) {
 
     private var start = Offset.Zero
     private var ownSection: DropTarget? = null
-    private var slotsOnly = false
     private val bounds = HashMap<DropTarget, Rect>()
     private val edgeTargets = HashMap<DropTarget, DropTarget>()
 
-    /**
-     * Starts dragging [app], which currently sits in [section]. With [slotsOnly] (a hidden app),
-     * only the round buttons' slots count as targets: the list doesn't make room for it.
-     */
-    fun start(app: AppEntry, position: Offset, section: DropTarget.Section?, slotsOnly: Boolean = false) {
+    /** Starts dragging [app], which currently sits in [section] (null: not in the main list). */
+    fun start(app: AppEntry, position: Offset, section: DropTarget.Section?) {
         cancel()
         dragging = app
         ownSection = section
-        this.slotsOnly = slotsOnly
         targetSection = section
         start = position
         pointer = position
@@ -107,7 +102,7 @@ class DragState(private val moveThresholdPx: Float) {
         val self = DropTarget.App(app.key)
         // The round buttons float over the list, so their slots come first.
         val (target, rect) = bounds.entries.firstOrNull { (target, rect) -> target is DropTarget.Slot && rect.contains(pointer) }
-            ?: bounds.entries.firstOrNull { (_, rect) -> !slotsOnly && rect.contains(pointer) }
+            ?: bounds.entries.firstOrNull { (_, rect) -> rect.contains(pointer) }
             ?: return
         val edge = edgeTargets[target]
         val margin = rect.height / 4
@@ -133,7 +128,6 @@ class DragState(private val moveThresholdPx: Float) {
     fun cancel() {
         dragging = null
         ownSection = null
-        slotsOnly = false
         targetSection = null
         moved = false
         hovered = null

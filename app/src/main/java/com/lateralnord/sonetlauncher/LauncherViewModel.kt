@@ -212,16 +212,23 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     override fun createGroup(name: String, apps: List<AppEntry>) {
         groupStore.create(name.trim(), apps.map { it.key })
+        apps.forEach(::unhide)
     }
 
     override fun addToGroup(groupId: String, app: AppEntry) {
         groupStore.addMember(groupId, app.key)
+        unhide(app)
+    }
+
+    /** A hidden app dragged to a folder or a round button is no longer hidden. */
+    private fun unhide(app: AppEntry) {
+        if (app.key in hiddenStore.hidden.value) hiddenStore.setHidden(app.key, false)
     }
 
     override fun placeInSlot(app: AppEntry, slot: Int) {
         // A hidden app dragged onto a button is unhidden, so it goes to the main list when it
         // leaves the button again.
-        if (app.key in hiddenStore.hidden.value) hiddenStore.setHidden(app.key, false)
+        unhide(app)
         slotsStore.save(currentSlots().withAppInSlot(app.key, slot))
     }
 
@@ -289,8 +296,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             .map { section -> DraftSection(section.dividerId, section.apps.mapTo(ArrayList()) { it.key }) }
             .toMutableList()
         drafts.edit()
-        // Hidden apps aren't shown, so keep them in whichever section they were in.
-        val hidden = hiddenStore.hidden.value
+        // Hidden apps aren't shown, so keep them in whichever section they were in. Except one
+        // just dragged into the list, about to be unhidden: it's only in its new section.
+        val hidden = hiddenStore.hidden.value - drafts.flatMapTo(HashSet()) { it.keys }
         val layout = dividerStore.layout.value
         val hiddenIn = layout.dividers.associate { d -> d.id to d.members.filter { it in hidden } }
         val sections = drafts.filter { it.keys.isNotEmpty() }
