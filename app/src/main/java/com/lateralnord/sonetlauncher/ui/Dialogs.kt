@@ -311,11 +311,14 @@ fun LauncherPreferencesSheet(
                         checked = notificationDots,
                         onCheckedChange = onNotificationDotsChange,
                     )
-                    // Elsewhere: the system settings that change how the home screen looks, then the
-                    // hidden apps. Pills like the settings (never "on"), the last without a background.
+                    // Elsewhere: the system settings that change how the home screen looks.
+                    // Pills like the settings (never "on").
                     PillButton(stringResource(R.string.change_wallpaper), onClick = onChangeWallpaper)
                     PillButton(stringResource(R.string.change_font_size), onClick = onChangeFontSize)
-                    onShowHiddenApps?.let { show ->
+                }
+                // The hidden apps, without a background: always on a line of its own below the others, however those wrap.
+                onShowHiddenApps?.let { show ->
+                    Box(Modifier.fillMaxWidth().padding(top = OptionGap), contentAlignment = Alignment.Center) {
                         PillButton(stringResource(R.string.hidden_apps), plain = true) { closeThen(show) }
                     }
                 }
