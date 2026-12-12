@@ -2,7 +2,7 @@
 
 Sonet Launcher is a delightful home screen for Android. It is thoughtfully designed with usability as the primary concern. There are others like it, but this one is Sonet.
 
-<img src="docs/device-mockups/pixel-green-front.png" alt="Sonet Launcher on a Pixel: a list of apps and folders over a dark green wallpaper, with round wallet and camera buttons in the corner" height="280">
+<img src="docs/device-mockups/pixel-green-front.png" alt="Sonet Launcher on a Pixel: a list of apps and folders over a dark green wallpaper" width="280"><img src="docs/device-mockups/pixel-blue-front.png" alt="Sonet Launcher on a Pixel: a list of apps and folders over a blue wallpaper" width="280">
 
 Sonet Launcher is free and has no ads. If you paid for it or see ads, you have been scammed. Sonet Launcher is available on Google Play (coming soon) and on GitHub ([jerryjappinen/sonet-launcher](https://github.com/jerryjappinen/sonet-launcher)).
 
