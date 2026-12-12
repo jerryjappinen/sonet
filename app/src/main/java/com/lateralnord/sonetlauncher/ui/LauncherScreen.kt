@@ -361,9 +361,13 @@ fun LauncherScreen(
      * app, except that it leaves the folder. Dropped on nothing in particular, it just
      * leaves the folder. The new sections are saved before the app leaves the folder, so it
      * appears straight in its new place. On a round button's slot, it keeps its folder, to
-     * return to when it leaves the button. [groupId] null: not from a folder (see onDropFromButton).
+     * return to when it leaves the button. [groupId] null: from the hidden apps, where leaving
+     * means it's unhidden, or not from a folder at all (see onDropFromButton).
      */
     fun onDropFromFolder(app: AppEntry, groupId: String?, target: DropTarget?) {
+        fun leave() {
+            if (sections.hidden.any { it.key == app.key }) actions.setHidden(app, false) else actions.removeFromGroup(app)
+        }
         when (target) {
             is DropTarget.Slot -> actions.placeInSlot(app, target.index)
             is DropTarget.App -> sections.mainApps.firstOrNull { it.key == target.key }
@@ -371,17 +375,17 @@ fun LauncherScreen(
             is DropTarget.Group -> if (target.id != groupId) actions.addToGroup(target.id, app)
             is DropTarget.Section -> {
                 commitSections(sections.main.withAppIn(app, target.dividerId))
-                actions.removeFromGroup(app)
+                leave()
             }
             is DropTarget.NewSection -> {
                 commitSections(sections.main.withNewSection(app, target.beforeDividerId, UUID.randomUUID().toString()))
-                actions.removeFromGroup(app)
+                leave()
             }
             DropTarget.NewFirstSection -> {
                 commitSections(sections.main.withNewFirstSection(app, UUID.randomUUID().toString()))
-                actions.removeFromGroup(app)
+                leave()
             }
-            null -> actions.removeFromGroup(app)
+            null -> leave()
         }
     }
 
@@ -1091,8 +1095,7 @@ private fun FolderPopupHost(
                 onClick = { onClose(); launchApp(context, app) },
                 // Hold for the menu; drag clearly out of the panel to take the app out of the
                 // folder. The panel then fades away and the drag carries on in the main list,
-                // dropping just as a main-list app would. Hidden apps can only be dropped on a
-                // round button's slot (which unhides them).
+                // dropping just as a main-list app would. A hidden app is unhidden by the drop.
                 gestures = run {
                     Modifier.longPressDrag(
                         key = app.key,
@@ -1116,7 +1119,7 @@ private fun FolderPopupHost(
                                     draggedOut = true
                                     openMenu = null
                                     haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
-                                    drag.start(app, pressedAt, section = null, slotsOnly = group == null)
+                                    drag.start(app, pressedAt, section = null)
                                 }
                             }
                             if (draggedOut) drag.move(it)
@@ -1129,10 +1132,7 @@ private fun FolderPopupHost(
                                 val dropped = drag.finish()
                                 draggedOut = false
                                 onClose()
-                                dropped?.let { (dropped, target) ->
-                                    if (group != null) onDropOut(dropped, group.group.id, target)
-                                    else if (target is DropTarget.Slot) onDropOut(dropped, null, target)
-                                }
+                                dropped?.let { (dropped, target) -> onDropOut(dropped, group?.group?.id, target) }
                             }
                         },
                         onCancel = {
