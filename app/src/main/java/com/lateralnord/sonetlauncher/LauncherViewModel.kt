@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lateralnord.sonetlauncher.R
+import com.lateralnord.sonetlauncher.data.cleanFolderName
 import com.lateralnord.sonetlauncher.data.AppEntry
 import com.lateralnord.sonetlauncher.data.AppListStyle
 import com.lateralnord.sonetlauncher.data.AppRepository
@@ -193,7 +194,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
      * Gives work and cloned apps their starting place when they first appear. After that they're
      * the user's to move, like any other app.
      * - Work apps go in a "Work" folder, one for each work profile, made once there are enough
-     *   apps for a folder. If the user ungroups it, later work apps go in the main list.
+     *   apps for a folder. If the user empties it, later work apps go in the main list.
      * - Cloned apps go where the original is: in its folder, or its section of the main list.
      */
     private fun placeProfileApps(installed: InstalledApps) {
@@ -238,9 +239,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         profileApps.addPlaced((work + clones).map { it.key }.filter { it !in placed })
     }
 
-    override fun createGroup(name: String, apps: List<AppEntry>) {
-        groupStore.create(name.trim(), apps.map { it.key })
+    override fun createGroup(name: String, apps: List<AppEntry>): String {
+        val id = groupStore.create(cleanFolderName(name), apps.map { it.key })
         apps.forEach(::unhide)
+        return id
     }
 
     override fun addToGroup(groupId: String, app: AppEntry) {
@@ -311,9 +313,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         discardWidget(id)
     }
 
-    override fun renameGroup(groupId: String, name: String) = groupStore.rename(groupId, name.trim())
-
-    override fun ungroup(groupId: String) = groupStore.ungroup(groupId)
+    override fun renameGroup(groupId: String, name: String) = groupStore.rename(groupId, cleanFolderName(name))
 
     override fun saveSections(main: List<MainSection>) = editSections {
         clear()

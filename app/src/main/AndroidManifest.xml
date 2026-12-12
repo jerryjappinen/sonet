@@ -4,7 +4,7 @@
 
     <!-- Pull down the notification shade from the home screen (normal permission). -->
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
-    <!-- Show the system uninstall dialog from the long-press menu. -->
+    <!-- Show the system uninstall dialog for an app dropped on the trash. -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
     <!-- Package visibility: a launcher needs to see every launchable app. -->
@@ -38,7 +38,7 @@
             android:resumeWhilePausing="true"
             android:stateNotNeeded="true"
             android:theme="@style/Theme.Sonet"
-            android:windowSoftInputMode="adjustPan">
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />

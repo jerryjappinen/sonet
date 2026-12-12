@@ -47,16 +47,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -69,16 +63,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.heading
 import androidx.compose.material3.Surface
@@ -91,7 +80,8 @@ import com.lateralnord.sonetlauncher.data.AppEntry
 /**
  * A group (or the hidden apps) opened over the home screen. Not a panel: the apps sit straight
  * on the wallpaper, in a column narrower than the home screen's list. The home screen's own
- * content fades away behind it (see LauncherScreen). [row] draws each app.
+ * content fades away behind it (see LauncherScreen). [row] draws each app, and [header] what's
+ * above them.
  *
  * The apps appear around [anchorY] (where the folder's row was on screen; mid-screen if null),
  * moved up or down as needed to stay on screen. A list too long for the screen fills its whole
@@ -100,6 +90,7 @@ import com.lateralnord.sonetlauncher.data.AppEntry
  * Drawn inside the home screen's own window rather than as a dialog, so an app dragged out of
  * it can carry on into the main list in the same gesture. Screen readers still treat it as a
  * pane of its own ([title]), and the home screen behind it is hidden from them while it's open.
+ * [atTop] moves it to the top of the screen instead, clear of the keyboard.
  * [hidden] fades it out (while such a drag is under way) but keeps it composed, since the row
  * being dragged owns the gesture. [onBounds] reports where the apps are on screen: a tap
  * anywhere else closes it. [modifier] is for all of the screen.
@@ -113,7 +104,9 @@ fun FolderPopup(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     hidden: Boolean = false,
+    atTop: Boolean = false,
     onBounds: (Rect) -> Unit = {},
+    header: @Composable () -> Unit,
     row: @Composable (AppEntry) -> Unit,
 ) {
     // Where each row on screen is, and the area they cover together.
@@ -127,6 +120,9 @@ fun FolderPopup(
     }
     LaunchedEffect(rowsArea) { onBounds(rowsArea) }
     val visible by animateFloatAsState(if (hidden) 0f else 1f, tween(durationMillis = 150), label = "folder")
+    val toTop by animateFloatAsState(if (atTop) 1f else 0f, tween(FolderMoveMillis), label = "folderToTop")
+    val listState = rememberLazyListState()
+    LaunchedEffect(atTop) { if (atTop) listState.animateScrollToItem(0) }
     val statusBar = WindowInsets.statusBarsIgnoringVisibility.asPaddingValues().calculateTopPadding()
     val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(
@@ -140,6 +136,7 @@ fun FolderPopup(
         contentAlignment = Alignment.Center,
     ) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 // As tall as its apps (up to the whole screen), placed around the anchor.
                 .layout { measurable, constraints ->
@@ -150,7 +147,7 @@ fun FolderPopup(
                         anchorY == null -> (space - list.height) / 2
                         else -> (anchorY - list.height / 2f).roundToInt().coerceIn(0, space - list.height)
                     }
-                    layout(list.width, space) { list.place(0, y) }
+                    layout(list.width, space) { list.place(0, (y * (1 - toTop)).roundToInt()) }
                 }
                 .padding(horizontal = FolderSideMargin)
                 .widthIn(max = FolderMaxWidth)
@@ -159,6 +156,10 @@ fun FolderPopup(
             // scrolls under them but starts and ends clear of them.
             contentPadding = PaddingValues(top = statusBar + 24.dp, bottom = navigationBar + 24.dp),
         ) {
+            item(key = HEADER_KEY) {
+                Box(Modifier.onGloballyPositioned { rowBounds[HEADER_KEY] = it.boundsInRoot() }) { header() }
+                DisposableEffect(Unit) { onDispose { rowBounds.remove(HEADER_KEY) } }
+            }
             items(apps, key = { it.key }) { app ->
                 Box(Modifier.onGloballyPositioned { rowBounds[app.key] = it.boundsInRoot() }) { row(app) }
                 DisposableEffect(app.key) { onDispose { rowBounds.remove(app.key) } }
@@ -167,51 +168,15 @@ fun FolderPopup(
     }
 }
 
+/** About as long as the keyboard takes to appear. */
+private const val FolderMoveMillis = 300
+
+/** Not an app's key (a component name). */
+private const val HEADER_KEY = "header"
+
 /** An open folder's column is this much in from each side, and no wider than [FolderMaxWidth]. */
 private val FolderSideMargin = 40.dp
 private val FolderMaxWidth = 440.dp
-
-/** Asks for a group name; used both when creating and renaming a group. */
-@Composable
-fun GroupNameDialog(
-    title: String,
-    initialName: String,
-    onConfirm: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var value by remember {
-        mutableStateOf(TextFieldValue(initialName, selection = TextRange(0, initialName.length)))
-    }
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
-    val valid = value.text.isNotBlank()
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.popupContainer,
-        title = { Text(title) },
-        text = {
-            OutlinedTextField(
-                value = value,
-                onValueChange = { value = it },
-                label = { Text(stringResource(R.string.group_name)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Sentences,
-                    imeAction = ImeAction.Done,
-                ),
-                keyboardActions = KeyboardActions(onDone = { if (valid) onConfirm(value.text) }),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(value.text) }, enabled = valid) { Text(stringResource(R.string.save)) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-        },
-    )
-}
 
 /**
  * What to do with [app], just dropped on the trash: hide it (or, if it's [hidden], bring it back)

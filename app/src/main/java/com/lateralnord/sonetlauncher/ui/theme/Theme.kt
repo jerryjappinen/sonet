@@ -29,7 +29,7 @@ fun SonetTheme(
 }
 
 /**
- * Behind everything that opens over the home screen: dialogs, menus and the launcher preferences.
+ * Behind everything that opens over the home screen: dialogs and the launcher preferences.
  * The same colour as Android's own dialogs, such as the one that confirms an uninstall.
  */
 val ColorScheme.popupContainer: Color get() = surfaceContainer

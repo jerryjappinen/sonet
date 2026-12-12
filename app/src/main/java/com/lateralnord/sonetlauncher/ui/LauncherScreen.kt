@@ -9,8 +9,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.layout.onGloballyPositioned
+import com.lateralnord.sonetlauncher.data.cleanFolderName
 import com.lateralnord.sonetlauncher.data.BUTTON_SLOTS
 import androidx.compose.runtime.key
+import androidx.compose.ui.text.TextRange
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.foundation.text.input.TextFieldState
+import android.util.Log
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
@@ -63,7 +69,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -114,10 +119,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.TextStyle
 import com.lateralnord.sonetlauncher.R
 import com.lateralnord.sonetlauncher.data.AppEntry
+import com.lateralnord.sonetlauncher.data.AppGroup
 import com.lateralnord.sonetlauncher.data.AppListStyle
 import com.lateralnord.sonetlauncher.data.AppSections
 import com.lateralnord.sonetlauncher.data.MainSection
@@ -163,12 +167,13 @@ private val AutoScrollEdge = 96.dp
 private val SlotRevealDistance = 200.dp
 // How far below the status bar the trash is.
 private val TrashTopGap = 16.dp
+// How long a folder shows its new name while that's being saved.
+private const val SavedNameMillis = 2000L
+// Side margin of what's in an open folder, within its column.
+private val FolderRowPadding = 16.dp
 // How far past a folder popup's edge an app must be dragged to leave the folder.
 private val DragOutMargin = 24.dp
 private val FoldersGap = 24.dp
-// Long-press menu text: the size of list titles in the system Settings app. In sp, so it
-// follows the system font size.
-private val MenuItemTextStyle = TextStyle(fontSize = 20.sp, lineHeight = 26.sp)
 // How far above the first app, or below the last one when there are no folders, a drop still
 // starts a new section.
 private val EndDropZone = 80.dp
@@ -227,11 +232,11 @@ private const val HIDDEN_APPS = "hidden-apps"
 
 /** Everything the home screen can change. Implemented by the ViewModel. */
 interface LauncherActions {
-    fun createGroup(name: String, apps: List<AppEntry>)
+    /** Returns the new group's id. */
+    fun createGroup(name: String, apps: List<AppEntry>): String
     fun addToGroup(groupId: String, app: AppEntry)
     fun removeFromGroup(app: AppEntry)
     fun renameGroup(groupId: String, name: String)
-    fun ungroup(groupId: String)
     fun setHidden(app: AppEntry, hidden: Boolean)
     /** Saves the main list's sections as given, e.g. after dragging an app. */
     fun saveSections(main: List<MainSection>)
@@ -252,11 +257,6 @@ interface LauncherActions {
     /** Saves the widgets as given, e.g. after one moved. */
     fun saveWidgets(widgets: List<PlacedWidget>)
     fun removeWidget(id: Int)
-}
-
-private sealed interface NameDialog {
-    data class Create(val apps: List<AppEntry>) : NameDialog
-    data class Rename(val groupId: String, val currentName: String) : NameDialog
 }
 
 @OptIn(ExperimentalLayoutApi::class, FlowPreview::class)
@@ -309,13 +309,13 @@ fun LauncherScreen(
     // Where on screen (y, in pixels) the open folder's row was when it was opened: the folder's
     // apps appear around there. Null (the hidden apps, opened from a menu): mid-screen.
     var folderAnchorY by rememberSaveable { mutableStateOf<Float?>(null) }
-    // Which folder's row ("group:<id>") has its long-press menu open.
-    var openMenu by remember { mutableStateOf<String?>(null) }
     // The app just dropped on the trash, while its dialog is open.
     var trashedApp by remember { mutableStateOf<AppEntry?>(null) }
     // An app is being dragged inside the open folder; outside it, [drag] takes over.
     var draggingInFolder by remember { mutableStateOf(false) }
-    var nameDialog by remember { mutableStateOf<NameDialog?>(null) }
+    // The folder just made by dropping an app on another, until it's open and being named.
+    var newFolder by remember { mutableStateOf<String?>(null) }
+    val newFolderName = stringResource(R.string.new_folder)
     var screenHeight by remember { mutableIntStateOf(0) }
     var screenWidth by remember { mutableIntStateOf(0) }
     // The home screen's sheet (widgets and preferences), from a long press on empty space or a
@@ -347,8 +347,6 @@ fun LauncherScreen(
     val occupied = remember { OccupiedAreas() }
     // Where the round buttons (and, while dragging, their free slots) are on screen.
     var buttonsArea by remember { mutableStateOf(Rect.Zero) }
-    // The finger that opened a long-press menu is still down (see LocalMenuFingerDown).
-    var fingerDown by remember { mutableStateOf(false) }
     // Just dropped: shown until the saved sections come back, so the list doesn't flicker.
     var settling by remember { mutableStateOf<List<MainSection>?>(null) }
     LaunchedEffect(sections.main) { settling = null }
@@ -390,9 +388,8 @@ fun LauncherScreen(
 
     fun resetToTop() {
         openFolder = null
-        openMenu = null
         trashedApp = null
-        nameDialog = null
+        newFolder = null
         sheetWidgetSlot = null
         resizingWidget = null
         widgetDragId = null
@@ -408,11 +405,20 @@ fun LauncherScreen(
         actions.saveSections(next)
     }
 
+    /** Puts [app] and the app it was dropped [onto] in a folder, which then opens to be named. */
+    fun createFolder(app: AppEntry, onto: AppEntry) {
+        folderAnchorY = drag.boundsOf(DropTarget.App(onto.key))?.center?.y
+        newFolder = actions.createGroup(newFolderName, listOf(app, onto))
+    }
+    // Once the folder is there: an open folder without apps closes.
+    val newFolderReady = newFolder?.let(sections::group) != null
+    LaunchedEffect(newFolder, newFolderReady) { if (newFolderReady) openFolder = newFolder }
+
     fun onDrop(app: AppEntry, target: DropTarget?) {
         when (target) {
             is DropTarget.Slot -> actions.placeInSlot(app, target.index)
             is DropTarget.App -> sections.mainApps.firstOrNull { it.key == target.key }
-                ?.let { nameDialog = NameDialog.Create(listOf(app, it)) }
+                ?.let { createFolder(app, it) }
             is DropTarget.Group -> actions.addToGroup(target.id, app)
             is DropTarget.Section -> commitSections(sections.main.withAppIn(app, target.dividerId))
             is DropTarget.NewSection ->
@@ -439,7 +445,7 @@ fun LauncherScreen(
         when (target) {
             is DropTarget.Slot -> actions.placeInSlot(app, target.index)
             is DropTarget.App -> sections.mainApps.firstOrNull { it.key == target.key }
-                ?.let { nameDialog = NameDialog.Create(listOf(app, it)) }
+                ?.let { createFolder(app, it) }
             is DropTarget.Group -> if (target.id != groupId) actions.addToGroup(target.id, app)
             is DropTarget.Section -> {
                 commitSections(sections.main.withAppIn(app, target.dividerId))
@@ -691,7 +697,6 @@ fun LauncherScreen(
     // list readable on busy images: see WallpaperScrim. Fades in and out when the setting changes.
     val scrim by animateColorAsState(if (strongOverlay) contrast.scrim else contrast.scrim.copy(alpha = 0f), label = "scrim")
     CompositionLocalProvider(
-        LocalMenuFingerDown provides fingerDown,
         LocalAppListStyle provides appListStyle,
         LocalColoredIcons provides (coloredIcons && appListStyle.showsIcons),
         LocalSectionLineColor provides wallpaperStyle.text,
@@ -733,10 +738,9 @@ fun LauncherScreen(
                         areas = occupied,
                         onLongPress = {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            fingerDown = true
                             sheetWidgetSlot = emptySpaceSlot(it.y, widgetSlots, itemBounds)
                         },
-                        onEnd = { fingerDown = false },
+                        onEnd = {},
                     ),
                 // A short list sits at the bottom, within thumb reach. A list too long for the screen
                 // starts from the top as usual, and scrolls down.
@@ -749,7 +753,7 @@ fun LauncherScreen(
                     bottom = navBarPadding.calculateBottomPadding() + FabAreaHeight,
                 ),
             ) {
-                /** The widgets in [slot], each with a long-press menu to move or remove it. */
+                /** The widgets in [slot]. */
                 fun LazyListScope.widgetItems(slot: String) {
                     val inSlot = shownWidgets.filter { (w, _) -> effectiveSlot(w, widgetSlots) == slot }
                     items(inSlot, key = { (w, _) -> "widget:${w.id}" }) { (widget, info) ->
@@ -852,10 +856,9 @@ fun LauncherScreen(
                                     key = dividerId,
                                     onLongPress = {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        fingerDown = true
                                         sheetWidgetSlot = WidgetSlot.beforeDivider(dividerId)
                                     },
-                                    onEnd = { fingerDown = false },
+                                    onEnd = {},
                                 ),
                                 // An app hovering over it to start a new section here.
                                 active = drag.hovered == DropTarget.NewSection(dividerId),
@@ -948,7 +951,7 @@ fun LauncherScreen(
 
                 items(sections.groups, key = { "group:" + it.group.id }) { section ->
                     val group = section.group
-                    val menuKey = "group:" + group.id
+                    val rowKey = "group:" + group.id
                     val dot = section.apps.any { hasDot(it) }
                     ListRow(
                         title = group.name,
@@ -958,36 +961,16 @@ fun LauncherScreen(
                             folderAnchorY = drag.boundsOf(DropTarget.Group(group.id))?.center?.y
                             openFolder = group.id
                         },
-                        gestures = Modifier.longPress(
-                            key = group.id,
-                            onLongPress = {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                fingerDown = true
-                                openMenu = menuKey
-                            },
-                            onEnd = { fingerDown = false },
-                        ),
-                        menuOpen = openMenu == menuKey,
-                        onDismissMenu = { openMenu = null },
-                        menu = {
-                            MenuItem(R.string.rename) {
-                                openMenu = null
-                                nameDialog = NameDialog.Rename(group.id, group.name)
-                            }
-                            MenuItem(R.string.ungroup) { openMenu = null; actions.ungroup(group.id) }
-                        },
                         leading = { FolderIcon(section.apps) },
                         onClickLabel = stringResource(R.string.a11y_open_folder),
-                        longClick = { openMenu = menuKey },
                         accessibilityActions = listOf(sheetAction()),
                         stateDescription = listOfNotNull(
                             pluralStringResource(R.plurals.a11y_folder_state, section.apps.size, section.apps.size),
                             if (dot) stringResource(R.string.a11y_has_notifications) else null,
                         ).joinToString(),
                         highlighted = drag.hovered == DropTarget.Group(group.id),
-                        pressed = fingerDown && openMenu == menuKey,
-                        modifier = Modifier.animateItem().entrance(entrance, menuKey).dropTarget(drag, DropTarget.Group(group.id)),
-                        contentModifier = Modifier.occupies(occupied, menuKey),
+                        modifier = Modifier.animateItem().entrance(entrance, rowKey).dropTarget(drag, DropTarget.Group(group.id)),
+                        contentModifier = Modifier.occupies(occupied, rowKey),
                     )
                 }
 
@@ -1024,7 +1007,7 @@ fun LauncherScreen(
                 showLowBattery = hideStatusBar && batteryLow,
                 covered = openFolder != null || dragging,
                 // These take the focus too, but leave the top of the screen as it is.
-                ownPopupOpen = openMenu != null || nameDialog != null || trashedApp != null,
+                ownPopupOpen = trashedApp != null,
                 style = wallpaperStyle,
                 darkText = contrast.darkText,
                 statusBarHeight = statusBarPadding.calculateTopPadding(),
@@ -1102,16 +1085,17 @@ fun LauncherScreen(
                 sections = sections,
                 openFolder = openFolder,
                 anchorY = folderAnchorY,
+                nameFolder = newFolder,
+                onNaming = { newFolder = null },
                 style = wallpaperStyle,
                 onClose = { openFolder = null },
+                onRename = { group, name -> actions.renameGroup(group.id, name) },
                 onLongPressEmptySpace = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    fingerDown = true
                     sheetWidgetSlot = WidgetSlot.BOTTOM
                 },
                 // Not closed before the finger lifts: that would cut the gesture short.
                 onLongPressEnd = {
-                    fingerDown = false
                     openFolder = null
                 },
                 drag = drag,
@@ -1203,35 +1187,24 @@ fun LauncherScreen(
             onDismiss = { trashedApp = null },
         )
     }
-
-    when (val dialog = nameDialog) {
-        is NameDialog.Create -> GroupNameDialog(
-            title = stringResource(R.string.new_group_title),
-            initialName = "",
-            onConfirm = { name -> nameDialog = null; actions.createGroup(name, dialog.apps) },
-            onDismiss = { nameDialog = null },
-        )
-        is NameDialog.Rename -> GroupNameDialog(
-            title = stringResource(R.string.rename_group_title),
-            initialName = dialog.currentName,
-            onConfirm = { name -> nameDialog = null; actions.renameGroup(dialog.groupId, name) },
-            onDismiss = { nameDialog = null },
-        )
-        null -> Unit
-    }
 }
 
 /**
  * Shows the open group (or the hidden apps) as a popup; closes itself if the folder disappears
  * (e.g. emptied). An app dragged out of it goes to [onDropOut] with its group (null: hidden).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FolderPopupHost(
     sections: AppSections,
     openFolder: String?,
     anchorY: Float?,
+    // A new folder, to be named as soon as it opens; [onNaming] once it is.
+    nameFolder: String?,
+    onNaming: () -> Unit,
     style: RowStyle,
     onClose: () -> Unit,
+    onRename: (AppGroup, name: String) -> Unit,
     onLongPressEmptySpace: () -> Unit,
     onLongPressEnd: () -> Unit,
     drag: DragState,
@@ -1272,6 +1245,51 @@ private fun FolderPopupHost(
     LaunchedEffect(draggingInside) { onDraggingInside(draggingInside) }
     DisposableEffect(Unit) { onDispose { onDraggingInside(false) } }
     val outMargin = with(density) { DragOutMargin.toPx() }
+
+    // Renaming the folder, in place of its title: what's typed so far, if it's being renamed.
+    var nameInput by remember(folderId) {
+        // All selected, so typing replaces the temporary name.
+        val temporary = group?.group?.name?.takeIf { folderId == nameFolder }
+        mutableStateOf(temporary?.let { TextFieldState(it, TextRange(0, it.length)) })
+    }
+    LaunchedEffect(folderId, nameFolder) { if (folderId == nameFolder) onNaming() }
+    var titleArea by remember { mutableStateOf(Rect.Zero) }
+    // The new name, until the folder has it, so the old one doesn't flash by. If it never gets
+    // it, the old one comes back.
+    var savedName by remember(folderId, group?.group?.name) { mutableStateOf<String?>(null) }
+    LaunchedEffect(savedName) {
+        if (savedName == null) return@LaunchedEffect
+        delay(SavedNameMillis)
+        savedName = null
+    }
+    val keyboard = LocalSoftwareKeyboardController.current
+    /** Saves the name and puts the title back. Not with an empty name: then false. */
+    fun saveName(): Boolean {
+        val name = nameInput?.text?.toString()?.let(::cleanFolderName) ?: return true
+        if (name.isEmpty()) return false
+        nameInput = null
+        val renamed = group?.group ?: return true
+        if (name != renamed.name) {
+            runCatching { onRename(renamed, name) }
+                .onSuccess { savedName = name }
+                .onFailure { Log.w("FolderPopup", "Could not rename a folder", it) }
+        }
+        return true
+    }
+    // An empty name has to be filled in first.
+    fun finishRenaming() { if (!saveName()) keyboard?.show() }
+    val currentFinishRenaming by rememberUpdatedState(::finishRenaming)
+    val renaming = nameInput != null
+    BackHandler(enabled = renaming) { finishRenaming() }
+    // Putting the keyboard away ends it too.
+    val keyboardShown = WindowInsets.isImeVisible
+    var keyboardWasShown by remember(renaming) { mutableStateOf(false) }
+    LaunchedEffect(renaming, keyboardShown) {
+        if (renaming && keyboardWasShown && !keyboardShown) finishRenaming()
+        keyboardWasShown = keyboardShown
+    }
+    // The folder was closed by going home: keeps the new name, if there is one.
+    LaunchedEffect(openFolder) { if (openFolder == null && !saveName()) nameInput = null }
     // Settles into place from the folder's row as the home screen shrinks away behind it, and
     // the reverse on closing.
     val screenHeight = LocalWindowInfo.current.containerSize.height.toFloat()
@@ -1284,14 +1302,44 @@ private fun FolderPopupHost(
         exit = fadeOut(tween(FolderFadeOutMillis)) +
             scaleOut(tween(FolderFadeOutMillis), targetScale = 1.06f, transformOrigin = origin),
     ) {
+    val title = if (isHidden) stringResource(R.string.hidden_apps) else savedName ?: group!!.group.name
     FolderPopup(
-        title = if (isHidden) stringResource(R.string.hidden_apps) else group!!.group.name,
+        title = title,
         anchorY = anchorY,
         apps = apps,
         onDismiss = onClose,
         hidden = draggedOut,
+        atTop = renaming,
         onBounds = { panel = it },
-        modifier = Modifier.longPressOnEmptySpace(occupied, onLongPress = { onLongPressEmptySpace() }, onEnd = onLongPressEnd),
+        modifier = if (renaming) {
+            // Touching anything but the title only ends renaming.
+            Modifier.pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (titleArea.contains(down.position)) return@awaitEachGesture
+                    down.consume()
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        event.changes.forEach { it.consume() }
+                    } while (event.changes.any { it.pressed })
+                    currentFinishRenaming()
+                }
+            }
+        } else {
+            Modifier.longPressOnEmptySpace(occupied, onLongPress = { onLongPressEmptySpace() }, onEnd = onLongPressEnd)
+        },
+        header = {
+            FolderTitle(
+                title = title,
+                style = style,
+                horizontalPadding = FolderRowPadding,
+                // With the cursor at the end.
+                onClick = group?.let { { nameInput = TextFieldState(savedName ?: it.group.name) } },
+                input = nameInput,
+                onDone = ::finishRenaming,
+                contentModifier = Modifier.occupies(occupied, "title").onGloballyPositioned { titleArea = it.boundsInRoot() },
+            )
+        },
     ) { app ->
         CompositionLocalProvider(
             // Hidden apps stay out of the way: no dots.
@@ -1307,7 +1355,7 @@ private fun FolderPopupHost(
                 // Hold, then drag clearly out of the panel (or onto the trash, which may be over
                 // it) to take the app out of the folder. The panel then fades away and the drag carries on in the main list,
                 // dropping just as a main-list app would. A hidden app is unhidden by the drop.
-                gestures = run {
+                gestures = if (renaming) Modifier else {
                     Modifier.longPressDrag(
                         key = app.key,
                         onLongPress = {
@@ -1354,7 +1402,7 @@ private fun FolderPopupHost(
                 // Like the main list: shrinks and fades a little while held, fades more once dragged.
                 pressed = heldApp?.key == app.key && !movedInside,
                 dimmed = heldApp?.key == app.key && movedInside,
-                horizontalPadding = 16.dp,
+                horizontalPadding = FolderRowPadding,
                 contentModifier = Modifier.occupies(occupied, app.key),
             )
         }
@@ -1368,16 +1416,6 @@ private fun FolderPopupHost(
     if (held != null && movedInside && !draggedOut) {
         DragGhost(held, pointer = { fingerAt }, style = style, iconSize = DragIconSize)
     }
-}
-
-@Composable
-private fun MenuItem(label: Int, enabled: Boolean = true, onClick: () -> Unit) {
-    DropdownMenuItem(
-        text = { Text(stringResource(label), style = MenuItemTextStyle.copy(fontFamily = MaterialTheme.typography.bodyLarge.fontFamily)) },
-        onClick = onClick,
-        enabled = enabled,
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-    )
 }
 
 /**

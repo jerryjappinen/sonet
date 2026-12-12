@@ -16,6 +16,12 @@ data class AppGroup(
     val members: List<String>,
 )
 
+/** A folder's name as it's saved: no spaces around it, and only one at a time within it. */
+fun cleanFolderName(name: String): String = name.replace(Whitespace, " ").trim()
+
+// Also the kinds that \s leaves out, such as non-breaking spaces.
+private val Whitespace = Regex("[\\s\\p{Z}]+")
+
 /**
  * Persists the user's app groups. An app belongs to at most one group, and a group always
  * holds at least [MIN_MEMBERS] apps: one left with fewer is ungrouped, its app going back
@@ -72,9 +78,6 @@ class GroupStore(context: Context) {
 
     fun rename(id: String, name: String) =
         update { groups -> groups.map { if (it.id == id) it.copy(name = name) else it } }
-
-    /** Deletes the group; its apps go back to the main list. */
-    fun ungroup(id: String) = update { groups -> groups.filterNot { it.id == id } }
 
     fun addMember(id: String, member: String) = addMembers(id, listOf(member))
 
