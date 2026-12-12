@@ -250,6 +250,9 @@ fun LauncherScreen(
     // Binds and places a widget picked in the home screen's sheet; the activity runs that flow.
     onAddWidget: (AppWidgetProviderInfo, slot: String) -> Unit,
     homePressed: Flow<Unit>,
+    // Opened from Android's settings: show the preferences, then call [onPreferencesOpened].
+    preferencesRequested: Boolean,
+    onPreferencesOpened: () -> Unit,
     actions: LauncherActions,
 ) {
     val context = LocalContext.current
@@ -277,6 +280,10 @@ fun LauncherScreen(
     // The home screen's sheet (widgets and preferences), from a long press on empty space or a
     // divider; open while this is set: where a widget picked in it goes (a WidgetSlot).
     var sheetWidgetSlot by rememberSaveable { mutableStateOf<String?>(null) }
+    // Whether the sheet opens fully straight away, rather than part way.
+    var sheetStartsExpanded by rememberSaveable { mutableStateOf(false) }
+    // Changes to open the sheet afresh if it's already open.
+    var sheetOpenings by remember { mutableIntStateOf(0) }
     // The widget showing its resize frame, if any, and where that frame is on screen.
     var resizingWidget by remember { mutableStateOf<Int?>(null) }
     // Where each widget is on screen, for telling touches on its resize frame from touches elsewhere.
@@ -503,6 +510,15 @@ fun LauncherScreen(
     // Home while already home, or Back: close everything and return to the top.
     LaunchedEffect(homePressed) { homePressed.collect { resetToTop() } }
     BackHandler { resetToTop() }
+    LaunchedEffect(preferencesRequested) {
+        if (!preferencesRequested) return@LaunchedEffect
+        resetToTop()
+        sheetOpenings++
+        sheetStartsExpanded = true
+        sheetWidgetSlot = WidgetSlot.BOTTOM
+        onPreferencesOpened()
+    }
+    LaunchedEffect(sheetWidgetSlot) { if (sheetWidgetSlot == null) sheetStartsExpanded = false }
 
     // A tick each time the dragged app moves over a new target.
     LaunchedEffect(drag.hovered) {
@@ -1013,7 +1029,9 @@ fun LauncherScreen(
     }
 
     sheetWidgetSlot?.let { slot ->
+        key(sheetOpenings) {
         LauncherPreferencesSheet(
+            startExpanded = sheetStartsExpanded,
             appListStyle = appListStyle,
             onAppListStyleChange = actions::setAppListStyle,
             strongOverlay = strongOverlay,
@@ -1036,6 +1054,7 @@ fun LauncherScreen(
             },
             onDismiss = { sheetWidgetSlot = null },
         )
+        }
     }
 
     when (val dialog = nameDialog) {
