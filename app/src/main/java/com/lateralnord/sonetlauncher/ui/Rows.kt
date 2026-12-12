@@ -1,5 +1,17 @@
 package com.lateralnord.sonetlauncher.ui
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -151,8 +163,66 @@ fun surfaceRowStyle(): RowStyle {
     )
 }
 
-private const val PressedScale = 0.95f
-private const val PressedAlpha = 0.7f
+private const val TouchedScale = 0.97f
+private const val TouchedAlpha = 0.85f
+private const val HeldScale = 0.95f
+private const val HeldAlpha = 0.7f
+private const val PressMillis = 120
+private const val TouchDelayMillis = 30L
+
+/** How a row is being pressed: each shrinks and fades it a little more than the one before. */
+private enum class PressStage(val scale: Float, val alpha: Float) {
+    None(1f, 1f),
+    Touched(TouchedScale, TouchedAlpha),
+    /** Long-pressed, not (yet) dragged. */
+    Held(HeldScale, HeldAlpha),
+}
+
+/**
+ * Reports how this row is being pressed. Not through an interaction source: in a list, that
+ * reports a touch so late that a tap is over by then. Scrolling ends the press, and the short
+ * wait before it keeps a flick from showing one. A quick tap's press is kept just long enough to
+ * be seen. Goes after a row's other gestures, which consume the touch.
+ */
+@Composable
+private fun Modifier.pressStage(onChange: (PressStage) -> Unit): Modifier {
+    val scope = rememberCoroutineScope()
+    val currentOnChange by rememberUpdatedState(onChange)
+    return pointerInput(Unit) {
+        var ending: Job? = null
+        awaitEachGesture {
+            // Already consumed when it only ends something, such as renaming a folder.
+            awaitFirstDown()
+            ending?.cancel()
+            currentOnChange(PressStage.None)
+            var tapped = false
+            /** Whether the press ended within [millis]. */
+            suspend fun AwaitPointerEventScope.endsWithin(millis: Long): Boolean =
+                withTimeoutOrNull(millis) { tapped = waitForUpOrCancellation() != null; true } ?: false
+            try {
+                if (endsWithin(TouchDelayMillis)) {
+                    if (tapped) currentOnChange(PressStage.Touched)
+                } else {
+                    currentOnChange(PressStage.Touched)
+                    if (!endsWithin(viewConfiguration.longPressTimeoutMillis - TouchDelayMillis)) {
+                        currentOnChange(PressStage.Held)
+                        waitForUpOrCancellation()
+                    }
+                }
+            } finally {
+                if (tapped) {
+                    ending = scope.launch {
+                        delay(PressMillis.toLong())
+                        currentOnChange(PressStage.None)
+                    }
+                } else {
+                    currentOnChange(PressStage.None)
+                }
+            }
+        }
+    }
+}
+
 internal const val HighlightAlpha = 0.14f
 /** Room to touch after a row's title. */
 internal val RowEndPadding = 24.dp
@@ -162,7 +232,8 @@ private val IconStartPadding = 16.dp
 /**
  * One line in a list: [leading] icon, [title]. Only those can be touched, with some room around
  * them; the rest of the line is empty space. [contentModifier] is for the part that can be
- * touched, and [modifier] for the whole line. [gestures] goes *after* the
+ * touched, and [modifier] for the whole line. [pressed] is for a row that [gestures]
+ * holds on to: taps and presses show by themselves. [gestures] goes *after* the
  * click handler so a long press can stop the tap from firing.
  *
  * For screen readers and other assistive tech, which can't use the custom gestures:
@@ -190,9 +261,11 @@ fun ListRow(
     /** Right after the title, e.g. an [AppMark]. */
     trailing: @Composable () -> Unit = {},
 ) {
-    // Held (long-pressed, not yet dragged): shrinks and fades a little rather than lighting up.
-    val pressScale by animateFloatAsState(if (pressed) PressedScale else 1f, tween(120), label = "pressScale")
-    val pressAlpha by animateFloatAsState(if (pressed) PressedAlpha else 1f, tween(120), label = "pressAlpha")
+    // Touched or held: shrinks and fades a little rather than lighting up.
+    var touch by remember { mutableStateOf(PressStage.None) }
+    val press = if (pressed) PressStage.Held else touch
+    val pressScale by animateFloatAsState(press.scale, tween(PressMillis), label = "pressScale")
+    val pressAlpha by animateFloatAsState(press.alpha, tween(PressMillis), label = "pressAlpha")
     // Drop-target highlight: a faint wash of the row's own text colour, so it suits both dark
     // and light text and both the wallpaper and popups.
     val highlight = if (highlighted) style.text.copy(alpha = HighlightAlpha) else Color.Transparent
@@ -215,8 +288,8 @@ fun ListRow(
             modifier = contentModifier
                 .clip(CircleShape)
                 .background(highlight)
-                // No ripple: it would stay lit for as long as a row is held. Holding shows the
-                // shrink-and-fade instead, and a tap launches straight away.
+                // No ripple: it would stay lit for as long as a row is held. The row shrinks and
+                // fades instead.
                 .clickable(
                     interactionSource = null,
                     indication = null,
@@ -229,6 +302,7 @@ fun ListRow(
                     stateDescription?.let { this.stateDescription = it }
                 }
                 .then(gestures)
+                .pressStage { touch = it }
                 .padding(start = startPadding, end = RowEndPadding)
                 .padding(vertical = 10.dp)
                 .graphicsLayer {
