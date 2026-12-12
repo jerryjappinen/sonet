@@ -66,6 +66,8 @@ class MainActivity : ComponentActivity() {
                 val dottedApps by NotificationDots.apps.collectAsStateWithLifecycle()
                 val shadeHasNotifications by NotificationDots.shadeHasNotifications.collectAsStateWithLifecycle()
                 val preferencesRequested by PreferencesActivity.requested.collectAsStateWithLifecycle()
+                val welcomeStep by viewModel.welcomeStep.collectAsStateWithLifecycle()
+                val setUp by viewModel.setUp.collectAsStateWithLifecycle()
                 LaunchedEffect(hideStatusBar) { applyStatusBarVisibility() }
                 val widgets by viewModel.widgets.collectAsStateWithLifecycle()
                 LauncherScreen(
@@ -81,6 +83,8 @@ class MainActivity : ComponentActivity() {
                     widgetHost = viewModel.widgetHost,
                     onAddWidget = ::addWidget,
                     homePressed = homePressed,
+                    welcomeStep = welcomeStep,
+                    setUp = setUp,
                     preferencesRequested = preferencesRequested,
                     onPreferencesOpened = PreferencesActivity::handled,
                     actions = viewModel,

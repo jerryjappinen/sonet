@@ -104,7 +104,7 @@ val AppListStyle.showsIcons: Boolean get() = this == AppListStyle.LeftWithIcons
 private val LeftStyleExtraMargin = 12.dp
 
 /** Side margin of list content (rows and section lines) for [style]. */
-private fun sideMargin(base: Dp, style: AppListStyle): Dp =
+internal fun sideMargin(base: Dp, style: AppListStyle): Dp =
     if (style == AppListStyle.Left) base + LeftStyleExtraMargin else base
 
 /**
