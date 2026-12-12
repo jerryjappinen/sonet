@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
                 val coloredIcons by viewModel.coloredIcons.collectAsStateWithLifecycle()
                 val notificationDots by viewModel.notificationDots.collectAsStateWithLifecycle()
                 val dottedApps by NotificationDots.apps.collectAsStateWithLifecycle()
+                val shadeHasNotifications by NotificationDots.shadeHasNotifications.collectAsStateWithLifecycle()
                 LaunchedEffect(hideStatusBar) { applyStatusBarVisibility() }
                 val widgets by viewModel.widgets.collectAsStateWithLifecycle()
                 LauncherScreen(
@@ -74,6 +75,7 @@ class MainActivity : ComponentActivity() {
                     coloredIcons = coloredIcons,
                     notificationDots = notificationDots,
                     dottedApps = dottedApps,
+                    shadeHasNotifications = shadeHasNotifications,
                     widgets = widgets,
                     widgetHost = viewModel.widgetHost,
                     onAddWidget = ::addWidget,

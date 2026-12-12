@@ -26,6 +26,14 @@ class NotificationDotsTest {
         assertTrue(dot(suppressedEffects = Policy.SUPPRESSED_EFFECT_PEEK))
     }
 
+    @Test fun `the shade lists everything but media players and what's kept out of it`() {
+        assertTrue(isInShade(suspended = false, suppressedEffects = 0, media = false))
+        assertTrue(isInShade(suspended = false, suppressedEffects = Policy.SUPPRESSED_EFFECT_BADGE, media = false))
+        assertFalse(isInShade(suspended = true, suppressedEffects = 0, media = false))
+        assertFalse(isInShade(suspended = false, suppressedEffects = Policy.SUPPRESSED_EFFECT_NOTIFICATION_LIST, media = false))
+        assertFalse(isInShade(suspended = false, suppressedEffects = 0, media = true))
+    }
+
     @Test fun `an ongoing notification shows a dot only in a category of its own`() {
         assertTrue(dot(ongoing = true))
         assertFalse(dot(ongoing = true, channelId = NotificationChannel.DEFAULT_CHANNEL_ID))

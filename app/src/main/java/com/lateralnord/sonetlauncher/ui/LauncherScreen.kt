@@ -103,6 +103,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -241,6 +243,8 @@ fun LauncherScreen(
     // Chosen in Launcher preferences: a dot on apps with notifications, and those apps.
     notificationDots: Boolean,
     dottedApps: Set<DottedApp>,
+    // Whether there's anything in the notification shade.
+    shadeHasNotifications: Boolean,
     widgets: List<PlacedWidget>,
     widgetHost: WidgetHost,
     // Binds and places a widget picked in the home screen's sheet; the activity runs that flow.
@@ -905,6 +909,14 @@ fun LauncherScreen(
 
             }
 
+            // With no status bar to show notification icons, a bar in their place says there are some.
+            NotificationBar(
+                visible = hideStatusBar && notificationDots && shadeHasNotifications,
+                style = wallpaperStyle,
+                statusBarHeight = statusBarPadding.calculateTopPadding(),
+                modifier = Modifier.align(Alignment.TopStart).homeContent(folderShown, homeFade),
+            )
+
             // The round buttons, from the bottom up. While an app is dragged, the free slots are
             // there too, showing once the finger nears the corner.
             val appDragged = drag.dragging != null && drag.moved
@@ -1301,6 +1313,41 @@ private fun AppButton(
         }
     }
 }
+
+/**
+ * A small rounded bar where the status bar has its clock and notification icons: like a
+ * notification dot next to an app's name, but [NotificationBarStretch] times as wide.
+ */
+@Composable
+private fun NotificationBar(visible: Boolean, style: RowStyle, statusBarHeight: Dp, modifier: Modifier = Modifier) {
+    val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(200), label = "notificationBar")
+    if (alpha == 0f) return
+    val label = stringResource(R.string.a11y_has_notifications)
+    val height = titleDotSize(style)
+    val width = height * NotificationBarStretch
+    // A camera in that corner: start after it, as the clock does.
+    val cutout = LocalView.current.rootWindowInsets?.displayCutout?.boundingRectTop
+    val start = with(LocalDensity.current) {
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        val screen = LocalWindowInfo.current.containerSize.width
+        val from = cutout?.let { if (rtl) screen - it.right else it.left } ?: 0
+        val to = cutout?.let { if (rtl) screen - it.left else it.right } ?: 0
+        val overlaps = to > from && from.toDp() < NotificationBarStart + width && to.toDp() > NotificationBarStart
+        if (overlaps) to.toDp() + 8.dp else NotificationBarStart
+    }
+    Box(
+        modifier
+            .padding(start = start, top = ((statusBarHeight - height) / 2).coerceAtLeast(0.dp))
+            .size(width, height)
+            .graphicsLayer { this.alpha = alpha }
+            .background(style.dot, CircleShape)
+            .semantics { contentDescription = label },
+    )
+}
+
+private const val NotificationBarStretch = 6
+/** About where the clock starts: Android doesn't say exactly, and it differs between phones. */
+private val NotificationBarStart = 24.dp
 
 /**
  * A free slot for a round button, shown while an app is dragged near the corner ([visible]):

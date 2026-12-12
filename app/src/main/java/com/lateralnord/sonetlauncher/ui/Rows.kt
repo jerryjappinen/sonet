@@ -447,15 +447,23 @@ fun dotGrowth(shown: Boolean): State<Float> = animateFloatAsState(if (shown) 1f 
 private fun Modifier.titleDot(shown: Boolean, style: RowStyle): Modifier {
     val growth = dotGrowth(shown)
     val fontSize = rowTitleStyle(style.titleSize).fontSize
+    val diameter = titleDotSize(style)
     return drawBehind {
         if (growth.value == 0f) return@drawBehind
-        val radius = minOf(fontSize.toPx() * TitleDotScale, TitleMarkGap.toPx()) / 2
+        val radius = diameter.toPx() / 2
         // Up against where an AppMark would start, so the two never overlap.
         val past = TitleMarkGap.toPx() - radius
         val x = if (layoutDirection == LayoutDirection.Ltr) size.width + past else -past
         // About level with the top of the capitals.
         drawCircle(style.dot, radius * growth.value, Offset(x, fontSize.toPx() * TitleDotTop))
     }
+}
+
+/** How big the dot next to a row's title is: it grows with the title, within the gap it fits in. */
+@Composable
+fun titleDotSize(style: RowStyle): Dp {
+    val fontSize = rowTitleStyle(style.titleSize).fontSize
+    return with(LocalDensity.current) { (fontSize * TitleDotScale).toDp() }.coerceAtMost(TitleMarkGap)
 }
 
 /** How big the dot is, and how far down the title its middle is, next to the font size. */

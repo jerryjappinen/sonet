@@ -29,7 +29,14 @@ object NotificationDots {
     private val _apps = MutableStateFlow<Set<DottedApp>>(emptySet())
     val apps: StateFlow<Set<DottedApp>> = _apps.asStateFlow()
 
-    internal fun show(apps: Set<DottedApp>) { _apps.value = apps }
+    private val _shadeHasNotifications = MutableStateFlow(false)
+    /** Whether there's any notification in the shade, with or without a dot. */
+    val shadeHasNotifications: StateFlow<Boolean> = _shadeHasNotifications.asStateFlow()
+
+    internal fun show(apps: Set<DottedApp>, shadeHasNotifications: Boolean) {
+        _apps.value = apps
+        _shadeHasNotifications.value = shadeHasNotifications
+    }
 
     internal fun component(context: Context) = ComponentName(context, NotificationDotsService::class.java)
 
@@ -53,10 +60,10 @@ object NotificationDots {
  * one is from, not what it says, and nothing is saved.
  */
 class NotificationDotsService : NotificationListenerService() {
-    /** The notifications that could show a dot, by key. All callbacks are on the main thread. */
-    private val candidates = HashMap<String, Candidate>()
+    /** The current notifications, by key. All callbacks are on the main thread. */
+    private val current = HashMap<String, Current>()
 
-    private class Candidate(val app: DottedApp, val ongoing: Boolean)
+    private class Current(val app: DottedApp, val ongoing: Boolean, val groupSummary: Boolean, val media: Boolean)
 
     override fun onListenerConnected() {
         // Android connects whenever access is given, also with the preference off.
@@ -65,7 +72,7 @@ class NotificationDotsService : NotificationListenerService() {
             return
         }
         connected = this
-        candidates.clear()
+        current.clear()
         runCatching { activeNotifications }
             .onFailure { Log.w(TAG, "Could not read the notifications", it) }
             .getOrNull()
@@ -88,7 +95,7 @@ class NotificationDotsService : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap) {
         if (connected !== this) return
-        candidates.remove(sbn.key)
+        current.remove(sbn.key)
         update(rankingMap)
     }
 
@@ -99,40 +106,40 @@ class NotificationDotsService : NotificationListenerService() {
 
     private fun track(sbn: StatusBarNotification) {
         val flags = sbn.notification.flags
-        // A group's summary only repeats what's in the group.
-        if (flags and Notification.FLAG_GROUP_SUMMARY != 0) {
-            candidates.remove(sbn.key)
-        } else {
-            candidates[sbn.key] = Candidate(
-                app = DottedApp(sbn.packageName, sbn.user),
-                ongoing = flags and Notification.FLAG_ONGOING_EVENT != 0,
-            )
-        }
+        current[sbn.key] = Current(
+            app = DottedApp(sbn.packageName, sbn.user),
+            ongoing = flags and Notification.FLAG_ONGOING_EVENT != 0,
+            groupSummary = flags and Notification.FLAG_GROUP_SUMMARY != 0,
+            media = sbn.notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION),
+        )
     }
 
     private fun update(rankingMap: RankingMap?) {
         val ranking = Ranking()
-        NotificationDots.show(
-            candidates.entries.mapNotNullTo(HashSet()) { (key, candidate) ->
-                candidate.app.takeIf {
-                    rankingMap?.getRanking(key, ranking) == true && showsDot(
-                        canShowBadge = ranking.canShowBadge(),
-                        suspended = ranking.isSuspended,
-                        suppressedEffects = ranking.suppressedVisualEffects,
-                        ongoing = candidate.ongoing,
-                        channelId = ranking.channel?.id,
-                    )
-                }
-            }
-        )
+        val dotted = HashSet<DottedApp>()
+        var anyInShade = false
+        current.forEach { (key, notification) ->
+            if (rankingMap?.getRanking(key, ranking) != true) return@forEach
+            if (isInShade(ranking.isSuspended, ranking.suppressedVisualEffects, notification.media)) anyInShade = true
+            // A group's summary only repeats what's in the group.
+            val dot = !notification.groupSummary && showsDot(
+                canShowBadge = ranking.canShowBadge(),
+                suspended = ranking.isSuspended,
+                suppressedEffects = ranking.suppressedVisualEffects,
+                ongoing = notification.ongoing,
+                channelId = ranking.channel?.id,
+            )
+            if (dot) dotted += notification.app
+        }
+        NotificationDots.show(dotted, anyInShade)
     }
 
     private fun clear() {
         // A newer connection may already have taken over.
         if (connected != null && connected !== this) return
         connected = null
-        candidates.clear()
-        NotificationDots.show(emptySet())
+        current.clear()
+        NotificationDots.show(emptySet(), shadeHasNotifications = false)
     }
 
     companion object {
@@ -146,6 +153,13 @@ class NotificationDotsService : NotificationListenerService() {
         }
     }
 }
+
+/**
+ * Whether a notification is listed in the shade. Not while its app is paused, or Do Not Disturb
+ * keeps it out; and a [media] player sits among the quick settings instead.
+ */
+internal fun isInShade(suspended: Boolean, suppressedEffects: Int, media: Boolean): Boolean =
+    !media && !suspended && suppressedEffects and NotificationManager.Policy.SUPPRESSED_EFFECT_NOTIFICATION_LIST == 0
 
 /**
  * Whether a notification puts a dot on its app, by the same rules as Android's own launcher.
