@@ -30,12 +30,14 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -88,6 +90,9 @@ interface PeekingSheetScope {
  *
  * There's no dimming behind it. A tap above it, Back, or dragging it down closes it, and then
  * [onDismiss] is called.
+ *
+ * [onOpenness] follows how far it's open: from 0 (hidden) to 1 (where it first opens to, or
+ * further), also while it's dragged.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -95,6 +100,7 @@ fun PeekingSheet(
     onDismiss: () -> Unit,
     shape: Shape,
     startExpanded: Boolean = false,
+    onOpenness: (Float) -> Unit = {},
     content: @Composable PeekingSheetScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -131,6 +137,18 @@ fun PeekingSheet(
             }
         }
     }
+
+    val currentOnOpenness by rememberUpdatedState(onOpenness)
+    LaunchedEffect(state) {
+        snapshotFlow {
+            val hiddenAt = state.anchors.positionOf(SheetStop.Hidden)
+            val openAt = state.anchors.positionOf(if (state.anchors.hasPositionFor(SheetStop.Peek)) SheetStop.Peek else SheetStop.Expanded)
+            val openness = (hiddenAt - state.offset) / (hiddenAt - openAt)
+            // Not a number before the sheet is laid out.
+            if (openness.isNaN()) 0f else openness.coerceIn(0f, 1f)
+        }.collect { currentOnOpenness(it) }
+    }
+    DisposableEffect(Unit) { onDispose { currentOnOpenness(0f) } }
 
     BackHandler { close(onDismiss) }
 
