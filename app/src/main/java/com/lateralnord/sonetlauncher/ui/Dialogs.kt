@@ -224,6 +224,8 @@ fun LauncherPreferencesSheet(
     // Only shown with "Left with icons", the one style that shows icons.
     coloredIcons: Boolean,
     onColoredIconsChange: (Boolean) -> Unit,
+    notificationDots: Boolean,
+    onNotificationDotsChange: (Boolean) -> Unit,
     // Open the system's own settings for these.
     onChangeWallpaper: () -> Unit,
     onChangeFontSize: () -> Unit,
@@ -302,11 +304,21 @@ fun LauncherPreferencesSheet(
                         checked = strongOverlay,
                         onCheckedChange = onStrongOverlayChange,
                     )
-                    // Elsewhere: the system settings that change how the home screen looks, then the
-                    // hidden apps. Pills like the settings (never "on"), the last without a background.
+                    // Turning it on opens Android's settings first if Sonet has no access to
+                    // notifications; it shows as on once it has.
+                    PillToggle(
+                        label = stringResource(R.string.notification_dots),
+                        checked = notificationDots,
+                        onCheckedChange = onNotificationDotsChange,
+                    )
+                    // Elsewhere: the system settings that change how the home screen looks.
+                    // Pills like the settings (never "on").
                     PillButton(stringResource(R.string.change_wallpaper), onClick = onChangeWallpaper)
                     PillButton(stringResource(R.string.change_font_size), onClick = onChangeFontSize)
-                    onShowHiddenApps?.let { show ->
+                }
+                // The hidden apps, without a background: always on a line of its own below the others, however those wrap.
+                onShowHiddenApps?.let { show ->
+                    Box(Modifier.fillMaxWidth().padding(top = OptionGap), contentAlignment = Alignment.Center) {
                         PillButton(stringResource(R.string.hidden_apps), plain = true) { closeThen(show) }
                     }
                 }

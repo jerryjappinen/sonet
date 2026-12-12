@@ -100,6 +100,21 @@ fun openFontSizeSettings(context: Context) {
     )
 }
 
+/**
+ * Where the user gives Sonet notification access: its own page, or the list of apps. Closes any
+ * Settings screens left open from before, so Back comes straight back to the home screen.
+ */
+fun openNotificationAccessSettings(context: Context) {
+    startFirstAvailable(
+        context,
+        Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
+            android.provider.Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+            NotificationDots.component(context).flattenToString(),
+        ).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK),
+    )
+}
+
 // Not in the public SDK, but exported by Settings since Android 13.
 private const val ACTION_TEXT_READING_SETTINGS = "android.settings.TEXT_READING_SETTINGS"
 

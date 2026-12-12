@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Sonet</string>
+    <string name="app_name">Sonet Launcher</string>
     <string name="more">More</string>
     <!-- Name of the folder work apps start in. -->
     <string name="work">Work</string>
@@ -19,7 +19,8 @@
     <string name="app_list_style_centered">Centered</string>
     <string name="strong_overlay">Shadow</string>
     <string name="status_bar">Status bar</string>
-    <string name="colored_icons">Colored icons</string>
+    <string name="colored_icons">Color icons</string>
+    <string name="notification_dots">Notifications</string>
     <string name="change_wallpaper">Wallpaper</string>
     <string name="change_font_size">Font size</string>
     <string name="hide_app">Hide app</string>
@@ -39,6 +40,7 @@
     <string name="a11y_work_app">Work</string>
     <string name="a11y_cloned_app">Copy</string>
     <string name="a11y_paused_app">Paused</string>
+    <string name="a11y_has_notifications">Has notifications</string>
     <string name="a11y_section">Section %d</string>
     <string name="a11y_widgets_and_settings">Widgets and settings</string>
     <string name="a11y_move_to_previous_section">Move to previous section</string>

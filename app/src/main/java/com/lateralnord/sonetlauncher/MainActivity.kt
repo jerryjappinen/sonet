@@ -19,6 +19,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lateralnord.sonetlauncher.data.WidgetSlot
+import com.lateralnord.sonetlauncher.system.NotificationDots
 import com.lateralnord.sonetlauncher.ui.LauncherScreen
 import com.lateralnord.sonetlauncher.ui.theme.SonetTheme
 import kotlinx.coroutines.channels.BufferOverflow
@@ -61,6 +62,9 @@ class MainActivity : ComponentActivity() {
                 val strongOverlay by viewModel.strongOverlay.collectAsStateWithLifecycle()
                 val hideStatusBar by viewModel.hideStatusBar.collectAsStateWithLifecycle()
                 val coloredIcons by viewModel.coloredIcons.collectAsStateWithLifecycle()
+                val notificationDots by viewModel.notificationDots.collectAsStateWithLifecycle()
+                val dottedApps by NotificationDots.apps.collectAsStateWithLifecycle()
+                val shadeHasNotifications by NotificationDots.shadeHasNotifications.collectAsStateWithLifecycle()
                 LaunchedEffect(hideStatusBar) { applyStatusBarVisibility() }
                 val widgets by viewModel.widgets.collectAsStateWithLifecycle()
                 LauncherScreen(
@@ -69,6 +73,9 @@ class MainActivity : ComponentActivity() {
                     strongOverlay = strongOverlay,
                     hideStatusBar = hideStatusBar,
                     coloredIcons = coloredIcons,
+                    notificationDots = notificationDots,
+                    dottedApps = dottedApps,
+                    shadeHasNotifications = shadeHasNotifications,
                     widgets = widgets,
                     widgetHost = viewModel.widgetHost,
                     onAddWidget = ::addWidget,
@@ -161,6 +168,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Coming back from an app, the bar may have been shown again.
         applyStatusBarVisibility()
+        // Coming back from Android's settings, notification access may have been given or taken.
+        viewModel.checkNotificationAccess()
     }
 
     override fun onStart() {

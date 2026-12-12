@@ -22,6 +22,7 @@ import com.lateralnord.sonetlauncher.data.LegacyMoreFolder
 import com.lateralnord.sonetlauncher.data.PlacedWidget
 import com.lateralnord.sonetlauncher.data.WidgetSlot
 import com.lateralnord.sonetlauncher.data.WidgetStore
+import com.lateralnord.sonetlauncher.system.NotificationDots
 import com.lateralnord.sonetlauncher.system.WidgetHost
 import com.lateralnord.sonetlauncher.data.ProfileAppsStore
 import com.lateralnord.sonetlauncher.data.ProfileKind
@@ -33,6 +34,7 @@ import com.lateralnord.sonetlauncher.data.withNextTo
 import com.lateralnord.sonetlauncher.data.withAppInSlot
 import com.lateralnord.sonetlauncher.ui.LauncherActions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -69,6 +71,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val strongOverlay: StateFlow<Boolean> = preferencesStore.strongOverlay
     val hideStatusBar: StateFlow<Boolean> = preferencesStore.hideStatusBar
     val coloredIcons: StateFlow<Boolean> = preferencesStore.coloredIcons
+
+    private val notificationAccess = MutableStateFlow(NotificationDots.hasAccess(application))
+
+    /** Whether dots show: turned on, and Sonet still has notification access. */
+    val notificationDots: StateFlow<Boolean> =
+        combine(preferencesStore.notificationDots, notificationAccess) { on, access -> on && access }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, preferencesStore.notificationDots.value && notificationAccess.value)
+
+    /** Android doesn't say when access changes, so it's checked each time the home screen shows. */
+    fun checkNotificationAccess() {
+        notificationAccess.value = NotificationDots.hasAccess(getApplication())
+    }
 
     // Reloaded when apps change, and when "Coloured icons" is switched (to draw those icons).
     private val apps: StateFlow<InstalledApps?> = combine(repository.changes(), preferencesStore.coloredIcons) { _, colored -> colored }
@@ -250,6 +264,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     override fun setStrongOverlay(strong: Boolean) = preferencesStore.setStrongOverlay(strong)
 
     override fun setHideStatusBar(hide: Boolean) = preferencesStore.setHideStatusBar(hide)
+
+    override fun setNotificationDots(on: Boolean) {
+        preferencesStore.setNotificationDots(on)
+        NotificationDots.setOn(getApplication(), on)
+    }
 
     override fun setColoredIcons(colored: Boolean) = preferencesStore.setColoredIcons(colored)
 

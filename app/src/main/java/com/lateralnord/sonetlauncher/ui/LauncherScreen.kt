@@ -13,6 +13,7 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.foundation.border
@@ -102,6 +103,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.TextStyle
@@ -113,6 +117,8 @@ import com.lateralnord.sonetlauncher.data.MainSection
 import com.lateralnord.sonetlauncher.data.PlacedWidget
 import com.lateralnord.sonetlauncher.data.WidgetSlot
 import com.lateralnord.sonetlauncher.data.withNewFirstSection
+import com.lateralnord.sonetlauncher.system.DottedApp
+import com.lateralnord.sonetlauncher.system.NotificationDots
 import com.lateralnord.sonetlauncher.system.WidgetHost
 import android.appwidget.AppWidgetProviderInfo
 import androidx.compose.foundation.lazy.LazyListScope
@@ -123,6 +129,7 @@ import com.lateralnord.sonetlauncher.system.expandNotificationShade
 import com.lateralnord.sonetlauncher.system.launchApp
 import com.lateralnord.sonetlauncher.system.openAppInfo
 import com.lateralnord.sonetlauncher.system.openFontSizeSettings
+import com.lateralnord.sonetlauncher.system.openNotificationAccessSettings
 import com.lateralnord.sonetlauncher.system.openWallpaperSettings
 import com.lateralnord.sonetlauncher.system.uninstallApp
 import kotlinx.coroutines.flow.Flow
@@ -205,6 +212,8 @@ interface LauncherActions {
     fun setStrongOverlay(strong: Boolean)
     fun setHideStatusBar(hide: Boolean)
     fun setColoredIcons(colored: Boolean)
+    /** Notification dots on or off; on does nothing until the user gives notification access. */
+    fun setNotificationDots(on: Boolean)
     /** Puts [app] on the round button in [slot] (0 is the bottom); see withAppInSlot. */
     fun placeInSlot(app: AppEntry, slot: Int)
     /** Takes [app] off its round button, back to where it was in the list. */
@@ -231,6 +240,11 @@ fun LauncherScreen(
     hideStatusBar: Boolean,
     // Chosen in Launcher preferences: app icons in their own colours ("Left with icons" only).
     coloredIcons: Boolean,
+    // Chosen in Launcher preferences: a dot on apps with notifications, and those apps.
+    notificationDots: Boolean,
+    dottedApps: Set<DottedApp>,
+    // Whether there's anything in the notification shade.
+    shadeHasNotifications: Boolean,
     widgets: List<PlacedWidget>,
     widgetHost: WidgetHost,
     // Binds and places a widget picked in the home screen's sheet; the activity runs that flow.
@@ -568,6 +582,7 @@ fun LauncherScreen(
         LocalAppListStyle provides appListStyle,
         LocalColoredIcons provides (coloredIcons && appListStyle.showsIcons),
         LocalSectionLineColor provides wallpaperStyle.text,
+        LocalDottedApps provides if (notificationDots) dottedApps else emptySet(),
     ) {
         Box(
             Modifier
@@ -761,6 +776,7 @@ fun LauncherScreen(
                         ListRow(
                             title = app.name,
                             stateDescription = appState(app),
+                            dot = hasDot(app),
                             trailing = { AppMark(app, wallpaperStyle) },
                             style = wallpaperStyle,
                             onClick = { launchApp(context, app) },
@@ -840,8 +856,10 @@ fun LauncherScreen(
                 items(sections.groups, key = { "group:" + it.group.id }) { section ->
                     val group = section.group
                     val menuKey = "group:" + group.id
+                    val dot = section.apps.any { hasDot(it) }
                     ListRow(
                         title = group.name,
+                        dot = dot,
                         style = wallpaperStyle,
                         onClick = {
                             folderAnchorY = drag.boundsOf(DropTarget.Group(group.id))?.center?.y
@@ -869,7 +887,10 @@ fun LauncherScreen(
                         onClickLabel = stringResource(R.string.a11y_open_folder),
                         longClick = { openMenu = menuKey },
                         accessibilityActions = listOf(sheetAction()),
-                        stateDescription = pluralStringResource(R.plurals.a11y_folder_state, section.apps.size, section.apps.size),
+                        stateDescription = listOfNotNull(
+                            pluralStringResource(R.plurals.a11y_folder_state, section.apps.size, section.apps.size),
+                            if (dot) stringResource(R.string.a11y_has_notifications) else null,
+                        ).joinToString(),
                         highlighted = drag.hovered == DropTarget.Group(group.id),
                         pressed = fingerDown && openMenu == menuKey,
                         modifier = Modifier.animateItem().dropTarget(drag, DropTarget.Group(group.id)).occupies(occupied, menuKey),
@@ -887,6 +908,14 @@ fun LauncherScreen(
                 }
 
             }
+
+            // With no status bar to show notification icons, a bar in their place says there are some.
+            NotificationBar(
+                visible = hideStatusBar && notificationDots && shadeHasNotifications,
+                style = wallpaperStyle,
+                statusBarHeight = statusBarPadding.calculateTopPadding(),
+                modifier = Modifier.align(Alignment.TopStart).homeContent(folderShown, homeFade),
+            )
 
             // The round buttons, from the bottom up. While an app is dragged, the free slots are
             // there too, showing once the finger nears the corner.
@@ -924,6 +953,7 @@ fun LauncherScreen(
                             AppButton(
                                 app = app,
                                 darkText = contrast.darkText,
+                                dotColor = contrast.dot,
                                 glow = scrim,
                                 highlighted = drag.hovered == target && drag.dragging?.key != app.key,
                                 dimmed = drag.dragging?.key == app.key && drag.moved,
@@ -992,6 +1022,11 @@ fun LauncherScreen(
             onHideStatusBarChange = actions::setHideStatusBar,
             coloredIcons = coloredIcons,
             onColoredIconsChange = actions::setColoredIcons,
+            notificationDots = notificationDots,
+            onNotificationDotsChange = { on ->
+                actions.setNotificationDots(on)
+                if (on && !NotificationDots.hasAccess(context)) openNotificationAccessSettings(context)
+            },
             onChangeWallpaper = { openWallpaperSettings(context) },
             onChangeFontSize = { openFontSizeSettings(context) },
             widgetHost = widgetHost,
@@ -1086,10 +1121,15 @@ private fun FolderPopupHost(
         hidden = draggedOut,
         onBounds = { panel = it },
     ) { app ->
-        CompositionLocalProvider(LocalMenuFingerDown provides fingerDown) {
+        CompositionLocalProvider(
+            LocalMenuFingerDown provides fingerDown,
+            // Hidden apps stay out of the way: no dots.
+            LocalDottedApps provides if (isHidden) emptySet() else LocalDottedApps.current,
+        ) {
             ListRow(
                 title = app.name,
                 stateDescription = appState(app),
+                dot = hasDot(app),
                 trailing = { AppMark(app, style) },
                 style = style,
                 onClick = { onClose(); launchApp(context, app) },
@@ -1201,7 +1241,7 @@ private fun AppMenuItems(app: AppEntry, closeMenu: () -> Unit, hideItem: @Compos
 
 /**
  * An app's round button over the wallpaper: a filled circle in Quick Settings' colours (flipped
- * on light wallpapers, see [darkText]) around the app's icon (in its own colours, with "Colored
+ * on light wallpapers, see [darkText]) around the app's icon (in its own colours, with "Color
  * icons"). With "Shadow" on, a soft [glow] of the overlay's tint sits behind it (clear when the
  * setting is off). [gestures] (a long press to drag it) go after the tap, so a drag doesn't
  * also open the app. [highlighted] while another app is held over it; [dimmed] while it's the
@@ -1211,6 +1251,7 @@ private fun AppMenuItems(app: AppEntry, closeMenu: () -> Unit, hideItem: @Compos
 private fun AppButton(
     app: AppEntry,
     darkText: Boolean,
+    dotColor: Color,
     glow: Color,
     highlighted: Boolean,
     dimmed: Boolean,
@@ -1224,7 +1265,7 @@ private fun AppButton(
     val alpha by animateFloatAsState(if (dimmed) 0.4f else 1f, label = "buttonAlpha")
     val fill = colorResource(if (darkText) android.R.color.system_accent1_900 else android.R.color.system_accent1_100)
     val content = colorResource(if (darkText) android.R.color.system_accent1_100 else android.R.color.system_accent1_900)
-    // With "Colored icons" the app's whole icon, background and all, is the button: smaller,
+    // With "Color icons" the app's whole icon, background and all, is the button: smaller,
     // in the system's icon shape, centred in the button's place so the slots still line up.
     // Otherwise its glyph sits on a round button.
     val colored = app.coloredIcon?.takeIf { LocalColoredIcons.current }
@@ -1260,8 +1301,53 @@ private fun AppButton(
                 colorFilter = if (colored != null) null else ColorFilter.tint(content),
             )
         }
+        // A notification dot on the button's edge, at the top end, with a rim
+        // in the icon's colour so it stands out from the button and the wallpaper alike.
+        val dotGrowth by dotGrowth(hasDot(app))
+        Canvas(Modifier.size(size)) {
+            if (dotGrowth == 0f) return@Canvas
+            val out = this.size.width / 2 * DiagonalEdge
+            val at = center + Offset(if (layoutDirection == LayoutDirection.Ltr) out else -out, -out)
+            drawCircle(content, (ButtonDotRadius + ButtonDotRim).toPx() * dotGrowth, at)
+            drawCircle(dotColor, ButtonDotRadius.toPx() * dotGrowth, at)
+        }
     }
 }
+
+/**
+ * A small rounded bar where the status bar has its clock and notification icons: like a
+ * notification dot next to an app's name, but [NotificationBarStretch] times as wide.
+ */
+@Composable
+private fun NotificationBar(visible: Boolean, style: RowStyle, statusBarHeight: Dp, modifier: Modifier = Modifier) {
+    val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(200), label = "notificationBar")
+    if (alpha == 0f) return
+    val label = stringResource(R.string.a11y_has_notifications)
+    val height = titleDotSize(style)
+    val width = height * NotificationBarStretch
+    // A camera in that corner: start after it, as the clock does.
+    val cutout = LocalView.current.rootWindowInsets?.displayCutout?.boundingRectTop
+    val start = with(LocalDensity.current) {
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        val screen = LocalWindowInfo.current.containerSize.width
+        val from = cutout?.let { if (rtl) screen - it.right else it.left } ?: 0
+        val to = cutout?.let { if (rtl) screen - it.left else it.right } ?: 0
+        val overlaps = to > from && from.toDp() < NotificationBarStart + width && to.toDp() > NotificationBarStart
+        if (overlaps) to.toDp() + 8.dp else NotificationBarStart
+    }
+    Box(
+        modifier
+            .padding(start = start, top = ((statusBarHeight - height) / 2).coerceAtLeast(0.dp))
+            .size(width, height)
+            .graphicsLayer { this.alpha = alpha }
+            .background(style.dot, CircleShape)
+            .semantics { contentDescription = label },
+    )
+}
+
+private const val NotificationBarStretch = 6
+/** About where the clock starts: Android doesn't say exactly, and it differs between phones. */
+private val NotificationBarStart = 24.dp
 
 /**
  * A free slot for a round button, shown while an app is dragged near the corner ([visible]):
@@ -1287,6 +1373,11 @@ private const val SlotHoverScale = 1.12f
 private val RoundButtonIconSize = 30.dp
 // A coloured icon on its own, as a button (still a comfortable touch target).
 private val ColoredButtonSize = 48.dp
+
+private val ButtonDotRadius = 5.5.dp
+private val ButtonDotRim = 1.5.dp
+// How far along each axis a circle's edge is at 45 degrees, next to its radius.
+private const val DiagonalEdge = 0.707f
 
 // A little larger than a standard 56dp floating button.
 private val RoundButtonSize = 60.dp
