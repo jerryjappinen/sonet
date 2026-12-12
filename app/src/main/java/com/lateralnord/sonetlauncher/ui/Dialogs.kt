@@ -224,6 +224,8 @@ fun LauncherPreferencesSheet(
     // Only shown with "Left with icons", the one style that shows icons.
     coloredIcons: Boolean,
     onColoredIconsChange: (Boolean) -> Unit,
+    notificationDots: Boolean,
+    onNotificationDotsChange: (Boolean) -> Unit,
     // Open the system's own settings for these.
     onChangeWallpaper: () -> Unit,
     onChangeFontSize: () -> Unit,
@@ -301,6 +303,13 @@ fun LauncherPreferencesSheet(
                         label = stringResource(R.string.strong_overlay),
                         checked = strongOverlay,
                         onCheckedChange = onStrongOverlayChange,
+                    )
+                    // Turning it on opens Android's settings first if Sonet has no access to
+                    // notifications; it shows as on once it has.
+                    PillToggle(
+                        label = stringResource(R.string.notification_dots),
+                        checked = notificationDots,
+                        onCheckedChange = onNotificationDotsChange,
                     )
                     // Elsewhere: the system settings that change how the home screen looks, then the
                     // hidden apps. Pills like the settings (never "on"), the last without a background.

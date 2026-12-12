@@ -62,7 +62,17 @@ class LauncherPreferencesStore(context: Context) {
         _coloredIcons.value = colored
     }
 
+    /** Whether apps with notifications get a dot. Also needs the user's notification access. */
+    private val _notificationDots = MutableStateFlow(prefs.getBoolean(KEY_NOTIFICATION_DOTS, false))
+    val notificationDots: StateFlow<Boolean> = _notificationDots.asStateFlow()
+
+    fun setNotificationDots(on: Boolean) {
+        prefs.edit { putBoolean(KEY_NOTIFICATION_DOTS, on) }
+        _notificationDots.value = on
+    }
+
     private companion object {
+        const val KEY_NOTIFICATION_DOTS = "notification_dots"
         const val KEY_COLORED_ICONS = "colored_icons"
         const val KEY_HIDE_STATUS_BAR = "hide_status_bar"
         const val KEY_APP_LIST_STYLE = "app_list_style"

@@ -49,6 +49,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,6 +61,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.takeOrElse
@@ -83,6 +85,8 @@ import androidx.compose.ui.window.PopupProperties
 import com.lateralnord.sonetlauncher.data.AppEntry
 import com.lateralnord.sonetlauncher.data.AppListStyle
 import com.lateralnord.sonetlauncher.data.AppRepository
+import com.lateralnord.sonetlauncher.system.DottedApp
+import com.lateralnord.sonetlauncher.system.dotKey
 
 val IconSize = AppRepository.ICON_SIZE_DP.dp
 val RowHorizontalPadding = 32.dp
@@ -132,6 +136,8 @@ private const val NoIconTitleScale = 1.15f
 data class RowStyle(
     val text: Color,
     val secondaryText: Color,
+    /** Notification dots. */
+    val dot: Color,
     val titleSize: TextUnit,
     /** Behind titles on the wallpaper, with "Shadow" on; otherwise none. */
     val textShadow: Shadow? = null,
@@ -139,7 +145,7 @@ data class RowStyle(
 
 /** The main list's style. [textShadow] adds a soft shadow behind the titles. */
 fun WallpaperContrast.rowStyle(textShadow: Shadow? = null) =
-    RowStyle(text, secondaryText, MainListTitleSize, textShadow)
+    RowStyle(text, secondaryText, dot, MainListTitleSize, textShadow)
 
 /**
  * Rows in popups (folders): names and icons in the same accent tones as the main list, picked
@@ -154,6 +160,7 @@ fun surfaceRowStyle(): RowStyle {
     return RowStyle(
         text = text,
         secondaryText = text.copy(alpha = if (dark) 0.8f else 0.75f),
+        dot = colorResource(if (dark) android.R.color.system_accent3_200 else android.R.color.system_accent3_600).asDot(),
         titleSize = PopupTitleSize,
     )
 }
@@ -189,6 +196,8 @@ fun ListRow(
     longClick: (() -> Unit)? = null,
     accessibilityActions: List<CustomAccessibilityAction> = emptyList(),
     stateDescription: String? = null,
+    /** A notification dot at the title's top right. */
+    dot: Boolean = false,
     /** Right after the title, e.g. an [AppMark]. */
     trailing: @Composable () -> Unit = {},
 ) {
@@ -243,7 +252,7 @@ fun ListRow(
                 color = style.text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f, fill = false).titleDot(dot, style),
             )
             trailing()
         }
@@ -415,10 +424,46 @@ fun AppMark(app: AppEntry, style: RowStyle) {
     Image(
         painter = painterResource(icon),
         contentDescription = null, // see appState
-        modifier = Modifier.padding(start = 8.dp).size(size),
+        modifier = Modifier.padding(start = TitleMarkGap).size(size),
         colorFilter = ColorFilter.tint(style.text),
     )
 }
+
+/** Apps with a notification dot; empty with "Notifications" off. */
+val LocalDottedApps = compositionLocalOf<Set<DottedApp>> { emptySet() }
+
+@Composable
+fun hasDot(app: AppEntry): Boolean = app.dotKey in LocalDottedApps.current
+
+/** How far a notification dot has grown: 0 (none) to 1. */
+@Composable
+fun dotGrowth(shown: Boolean): State<Float> = animateFloatAsState(if (shown) 1f else 0f, tween(200), label = "dot")
+
+/**
+ * A notification dot, if [shown], just past the top end of a row's title. Drawn outside the title's
+ * own space, so the title (centred or not) stays where it is.
+ */
+@Composable
+private fun Modifier.titleDot(shown: Boolean, style: RowStyle): Modifier {
+    val growth = dotGrowth(shown)
+    val fontSize = rowTitleStyle(style.titleSize).fontSize
+    return drawBehind {
+        if (growth.value == 0f) return@drawBehind
+        val radius = minOf(fontSize.toPx() * TitleDotScale, TitleMarkGap.toPx()) / 2
+        // Up against where an AppMark would start, so the two never overlap.
+        val past = TitleMarkGap.toPx() - radius
+        val x = if (layoutDirection == LayoutDirection.Ltr) size.width + past else -past
+        // About level with the top of the capitals.
+        drawCircle(style.dot, radius * growth.value, Offset(x, fontSize.toPx() * TitleDotTop))
+    }
+}
+
+/** How big the dot is, and how far down the title its middle is, next to the font size. */
+private const val TitleDotScale = 0.28f
+private const val TitleDotTop = 0.3f
+
+/** Space between a title and its [AppMark]; a notification dot fits in it. */
+private val TitleMarkGap = 8.dp
 
 /** How big the mark is, next to the name's font size. */
 private const val AppMarkScale = 0.8f
@@ -432,11 +477,12 @@ fun appState(app: AppEntry): String? = listOfNotNull(
         ProfileKind.Work -> stringResource(R.string.a11y_work_app)
     },
     if (app.paused) stringResource(R.string.a11y_paused_app) else null,
+    if (hasDot(app)) stringResource(R.string.a11y_has_notifications) else null,
 ).joinToString().ifEmpty { null }
 
 @Composable
 fun AppIcon(app: AppEntry, size: Dp = IconSize) {
-    // With "Colored icons", the whole icon as the system draws it, in the system's icon shape.
+    // With "Color icons", the whole icon as the system draws it, in the system's icon shape.
     val colored = app.coloredIcon?.takeIf { LocalColoredIcons.current }
     if (colored != null) {
         Image(bitmap = colored, contentDescription = null, modifier = Modifier.size(size))
@@ -511,7 +557,7 @@ object SystemIconShape : Shape {
     }
 }
 
-/** Whether app icons show in their own colours ("Colored icons", with "Left with icons"). */
+/** Whether app icons show in their own colours ("Color icons", with "Left with icons"). */
 val LocalColoredIcons = compositionLocalOf { false }
 
 /** Color for monochrome app icons; rows set it to their text color. */

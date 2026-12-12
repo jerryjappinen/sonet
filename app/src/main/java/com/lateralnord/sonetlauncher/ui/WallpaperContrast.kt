@@ -35,6 +35,8 @@ data class WallpaperContrast(
     val darkText: Boolean,
     val text: Color,
     val secondaryText: Color,
+    /** Notification dots: the palette's contrasting (tertiary) accent, so they stand out from the text. */
+    val dot: Color,
     /**
      * Tint over the wallpaper, only with the "Shadow" preference on. It fades out
      * towards the screen's edges: see [WallpaperScrim].
@@ -61,6 +63,7 @@ private fun contrastFor(context: Context, darkText: Boolean): WallpaperContrast 
             darkText = true,
             text = text,
             secondaryText = text.copy(alpha = 0.75f),
+            dot = color(android.R.color.system_accent3_600).asDot(),
             // The lightest accent tone, a little more colourful (it's nearly white) and more
             // opaque than before, to match the dark overlay's strength.
             scrim = color(android.R.color.system_accent1_50).saturated(LightScrimSaturation).copy(alpha = LightScrimAlpha),
@@ -72,6 +75,7 @@ private fun contrastFor(context: Context, darkText: Boolean): WallpaperContrast 
             darkText = false,
             text = text,
             secondaryText = text.copy(alpha = 0.8f),
+            dot = color(android.R.color.system_accent3_200).asDot(),
             // The deepest accent tone, made much more colourful for a clear tint (and a touch
             // brighter, since a colour that dark can't show much), with more opacity to keep
             // the overlay as dark overall.
@@ -190,6 +194,12 @@ private fun Color.saturated(factor: Float, brightness: Float = 1f): Color {
     hsv[2] = (hsv[2] * brightness).coerceAtMost(1f)
     return Color(android.graphics.Color.HSVToColor(hsv))
 }
+
+/** A tertiary accent tone as a notification dot: more colourful, as the palette's are muted. */
+internal fun Color.asDot(): Color = saturated(DotSaturation, DotBrightness)
+
+private const val DotSaturation = 1.8f
+private const val DotBrightness = 1.1f
 
 private const val ScrimFadeLeft = 0.22f
 private const val ScrimFadeRight = 0.55f
